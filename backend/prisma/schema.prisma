@@ -27,6 +27,10 @@ model Organization {
   slaLowHours    Int  @default(72)
   slaMediumHours Int  @default(24)
   slaHighHours   Int  @default(4)
+  slaPolicyVersion Int @default(1)
+  slaTimezone    String @default("UTC")
+  businessWindows Json?
+  holidays       String[] @default([])
 
   users    User[]
   tickets  Ticket[]
@@ -49,6 +53,9 @@ model User {
   assignedTickets Ticket[]     @relation("AssignedTickets")
   comments        Comment[]
   activityLogs    ActivityLog[]
+  sessions        Session[]
+  agentCapacity   AgentCapacity?
+  externalIdentities ExternalIdentity[]
 }
 
 enum Status {
@@ -64,6 +71,15 @@ enum Priority {
   HIGH
 }
 
+enum DeliveryStatus {
+  QUEUED
+  LEASED
+  ACCEPTED
+  FAILED
+  UNCERTAIN
+  CANCELLED
+}
+
 model Ticket {
   id          String   @id @default(uuid())
   title       String
@@ -72,6 +88,7 @@ model Ticket {
   priority    Priority @default(MEDIUM)
   tags        String[]
   category    String?
+  version     Int      @default(0)
 
   userId      String
   user        User     @relation(fields: [userId], references: [id])
@@ -83,14 +100,206 @@ model Ticket {
   updatedAt   DateTime @updatedAt
   dueDate     DateTime?
   slaDueAt    DateTime?
+  slaPolicyVersion Int @default(1)
   slaBreachNotifiedAt DateTime?
   assignedToId String?
   assignedTo   User? @relation("AssignedTickets", fields: [assignedToId], references: [id])
   comments     Comment[]
   attachments  Attachment[]
   activityLogs ActivityLog[]
+  slaDeliveries SlaDelivery[]
+  internalNotes InternalNote[]
+  handoffs      ShiftHandoff[]
+  satisfactionInvites SatisfactionInvite[]
+  sourceArticleId String?
 
   isDeleted Boolean @default(false)
+
+  @@index([organizationId, status, slaDueAt, createdAt])
+}
+
+enum HandoffStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+model InternalNote {
+  id             String    @id @default(uuid())
+  ticketId       String
+  ticket         Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organizationId String
+  authorId       String
+  body           String
+  mentions       Mention[]
+  createdAt      DateTime  @default(now())
+
+  @@index([ticketId, organizationId])
+}
+
+model Mention {
+  id              String       @id @default(uuid())
+  noteId          String
+  note            InternalNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  organizationId  String
+  mentionedUserId String
+  link            String
+  readAt          DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@index([mentionedUserId, organizationId])
+}
+
+model ShiftHandoff {
+  id                      String        @id @default(uuid())
+  ticketId                String
+  ticket                  Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organizationId          String
+  fromUserId              String
+  toAgentId               String
+  note                    String
+  status                  HandoffStatus @default(PENDING)
+  ticketVersionAtProposal Int
+  decidedAt               DateTime?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  @@index([ticketId, status])
+  @@index([toAgentId, organizationId, status])
+}
+
+model TicketEvent {
+  seq            Int      @id @default(autoincrement())
+  ticketId       String
+  organizationId String
+  eventType      String
+  ticketVersion  Int
+  assignedToId   String?
+  status         String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, seq])
+}
+
+model ExternalIdentity {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider       String
+  providerUserId String
+  email          String
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, providerUserId])
+  @@unique([userId, provider])
+}
+
+enum ArticleStatus {
+  DRAFT
+  REVIEWED
+  PUBLISHED
+}
+
+model Article {
+  id             String        @id @default(uuid())
+  organizationId String
+  slug           String
+  title          String
+  body           String
+  status         ArticleStatus @default(DRAFT)
+  authorId       String
+  reviewerId     String?
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, status])
+}
+
+model SatisfactionInvite {
+  id              String    @id @default(uuid())
+  ticketId        String
+  ticket          Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organizationId  String
+  tokenHash       String    @unique
+  resolutionCycle Int       @default(1)
+  expiresAt       DateTime
+  usedAt          DateTime?
+  invalidatedAt   DateTime?
+  rating          Int?
+  comment         String?
+  receiptId       String?
+  createdAt       DateTime  @default(now())
+
+  @@index([ticketId, resolutionCycle])
+}
+
+model AgentCapacity {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  isAvailable    Boolean   @default(true)
+  maxCapacity    Int       @default(5)
+  lastAssignedAt DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@index([organizationId, isAvailable])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  scope          String
+  requestId      String
+  organizationId String
+  statusCode     Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+
+  @@unique([scope, organizationId, requestId])
+}
+
+model SlaDelivery {
+  id             String         @id @default(uuid())
+  ticketId       String
+  ticket         Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organizationId String
+  dueAt          DateTime
+  status         DeliveryStatus @default(QUEUED)
+  attempts       Int            @default(0)
+  leasedUntil    DateTime?
+  leaseOwner     String?
+  lastError      String?
+  acceptedAt     DateTime?
+  nextRetryAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([ticketId, dueAt])
+  @@index([organizationId, status, nextRetryAt])
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revokedAt DateTime?
+  expiresAt DateTime
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model PlatformAuditLog {
+  id             String   @id @default(uuid())
+  actorId        String
+  organizationId String?
+  action         String
+  reason         String
+  targetId       String?
+  createdAt      DateTime @default(now())
 }
 
 model Comment {
