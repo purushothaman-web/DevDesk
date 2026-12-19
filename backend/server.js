@@ -6,6 +6,10 @@ import ticketRoutes from './src/routes/ticket.routes.js';
 import multer from 'multer';
 import dashboardRoutes from './src/routes/dashboard.route.js';
 import organizationRoutes from './src/routes/organization.route.js';
+import handoffRoutes from './src/routes/handoff.routes.js';
+import deliveryRoutes from './src/routes/delivery.routes.js';
+import helpRoutes from './src/routes/help.routes.js';
+import feedbackRoutes from './src/routes/feedback.routes.js';
 import { errorMiddleware } from './src/middleware/error.middleware.js';
 import { globalRateLimit } from './src/middleware/ratelimit.middleware.js';
 import morgan from 'morgan';
@@ -29,6 +33,10 @@ app.use('/tickets', ticketRoutes);
 app.use("/uploads", express.static("uploads"));
 app.use("/dashboard", dashboardRoutes);
 app.use("/organizations", organizationRoutes);
+app.use("/handoffs", handoffRoutes);
+app.use("/deliveries", deliveryRoutes);
+app.use("/help", helpRoutes);
+app.use("/feedback", feedbackRoutes);
 app.use(errorMiddleware);
 
 app.use((err, req, res, next) => {

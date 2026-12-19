@@ -1,9 +1,9 @@
 import express from "express";
 import { authMiddleware } from "../middleware/auth.middleware.js";
 import { roleMiddleware } from "../middleware/role.middleware.js";
-import { getOrganizationsController, deleteOrganizationController, getOrganizationSlaController, updateOrganizationSlaController } from "../controllers/organization.controller.js";
+import { getOrganizationsController, deleteOrganizationController, getOrganizationSlaController, updateOrganizationSlaController, previewOrganizationSlaController } from "../controllers/organization.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
-import { updateOrganizationSlaSchema } from "../validators/organization.schema.js";
+import { updateOrganizationSlaSchema, previewSlaSchema } from "../validators/organization.schema.js";
 
 const router = express.Router();
 
@@ -12,5 +12,6 @@ router.get("/", authMiddleware, roleMiddleware(["SUPER_ADMIN"]), getOrganization
 router.delete("/:id", authMiddleware, roleMiddleware(["SUPER_ADMIN"]), deleteOrganizationController);
 router.get("/sla", authMiddleware, roleMiddleware(["ADMIN", "SUPER_ADMIN"]), getOrganizationSlaController);
 router.patch("/sla", authMiddleware, roleMiddleware(["ADMIN", "SUPER_ADMIN"]), validate(updateOrganizationSlaSchema), updateOrganizationSlaController);
+router.post("/sla/preview", authMiddleware, roleMiddleware(["ADMIN", "SUPER_ADMIN"]), validate(previewSlaSchema), previewOrganizationSlaController);
 
 export default router;

@@ -5,6 +5,26 @@ import { prisma } from "../db/client.js";
 import { generateToken } from "../utils/jwt.js";
 import { ApiResponse } from "../utils/response.js";
 import { sendResetPasswordEmail } from "../services/mail.service.js";
+import { resolveOAuthSignInPolicy } from "../domain/authSessions.ts";
+
+const createSessionAndToken = async (user, req) => {
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const session = await prisma.session.create({
+    data: {
+      userId: user.id,
+      expiresAt,
+      userAgent: req.headers?.["user-agent"]?.slice(0, 200) || null,
+    },
+  });
+  const token = generateToken({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    organizationId: user.organizationId,
+    sessionId: session.id,
+  });
+  return { token, session };
+};
 
 export const registerController = async (req, res, next) => {
   try {
@@ -39,12 +59,10 @@ export const registerController = async (req, res, next) => {
 
     const user = organization.users[0];
 
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      organizationId: organization.id,
-    });
+    const { token } = await createSessionAndToken(
+      { ...user, organizationId: organization.id },
+      req
+    );
 
     return ApiResponse.success(res, 201, "User registered successfully", {
       token,
@@ -80,13 +98,8 @@ export const loginController = async (req, res, next) => {
       return ApiResponse.error(res, 401, "Invalid credentials");
     }
 
-    // Create JWT
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      organizationId: user.organizationId
-    });
+    // Create session & JWT
+    const { token } = await createSessionAndToken(user, req);
 
 
     return ApiResponse.success(res, 200, "Login successful", {
@@ -331,6 +344,171 @@ export const resetPasswordController = async (req, res, next) => {
     });
 
     return ApiResponse.success(res, 200, "Password reset successfully. You can now login.");
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getSessionsController = async (req, res, next) => {
+  try {
+    const sessions = await prisma.session.findMany({
+      where: {
+        userId: req.user.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, userAgent: true, createdAt: true, expiresAt: true },
+    });
+    const items = sessions.map((s) => ({
+      ...s,
+      isCurrent: s.id === req.user.sessionId,
+    }));
+    return ApiResponse.success(res, 200, "Active sessions fetched", items);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const revokeSessionController = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const session = await prisma.session.findUnique({ where: { id } });
+    if (!session || session.userId !== req.user.id) {
+      return ApiResponse.error(res, 404, "Session not found");
+    }
+    await prisma.session.update({
+      where: { id },
+      data: { revokedAt: new Date() },
+    });
+    return ApiResponse.success(res, 200, "Session revoked");
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const revokeAllSessionsController = async (req, res, next) => {
+  try {
+    await prisma.session.updateMany({
+      where: {
+        userId: req.user.id,
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+    return ApiResponse.success(res, 200, "All sessions revoked");
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const googleSignInController = async (req, res, next) => {
+  try {
+    const { idToken } = req.body || {};
+    if (!idToken || typeof idToken !== "string") {
+      return ApiResponse.error(res, 400, "idToken is required");
+    }
+
+    const tokenInfoUrl = process.env.GOOGLE_TOKENINFO_URL || "https://oauth2.googleapis.com/tokeninfo";
+    const resp = await fetch(`${tokenInfoUrl}?id_token=${encodeURIComponent(idToken)}`);
+    if (!resp.ok) {
+      return ApiResponse.error(res, 401, "Invalid Google token");
+    }
+    const info = await resp.json();
+    const profile = {
+      provider: "google",
+      providerUserId: String(info.sub || ""),
+      email: String(info.email || ""),
+      emailVerified: info.email_verified === true || info.email_verified === "true",
+    };
+
+    const linked = profile.providerUserId
+      ? await prisma.externalIdentity.findUnique({
+          where: {
+            provider_providerUserId: {
+              provider: "google",
+              providerUserId: profile.providerUserId,
+            },
+          },
+          include: {
+            user: {
+              select: { id: true, email: true, name: true, role: true, organizationId: true },
+            },
+          },
+        })
+      : null;
+
+    const decision = resolveOAuthSignInPolicy(profile, linked);
+    if (!decision.ok) {
+      return ApiResponse.error(res, decision.statusCode, decision.message);
+    }
+
+    const { token } = await createSessionAndToken(decision.user, req);
+    return ApiResponse.success(res, 200, "Google sign-in successful", {
+      token,
+      user: decision.user,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const linkGoogleController = async (req, res, next) => {
+  try {
+    const { idToken } = req.body || {};
+    if (!idToken || typeof idToken !== "string") {
+      return ApiResponse.error(res, 400, "idToken is required");
+    }
+
+    const tokenInfoUrl = process.env.GOOGLE_TOKENINFO_URL || "https://oauth2.googleapis.com/tokeninfo";
+    const resp = await fetch(`${tokenInfoUrl}?id_token=${encodeURIComponent(idToken)}`);
+    if (!resp.ok) {
+      return ApiResponse.error(res, 401, "Invalid Google token");
+    }
+    const info = await resp.json();
+    const verified = info.email_verified === true || info.email_verified === "true";
+    if (!info.sub || !verified) {
+      return ApiResponse.error(res, 401, "Verified Google account required");
+    }
+
+    const existingOwner = await prisma.externalIdentity.findUnique({
+      where: {
+        provider_providerUserId: {
+          provider: "google",
+          providerUserId: String(info.sub),
+        },
+      },
+    });
+    if (existingOwner && existingOwner.userId !== req.user.id) {
+      return ApiResponse.error(res, 409, "Google identity is already linked to another user");
+    }
+
+    const linked = await prisma.externalIdentity.upsert({
+      where: { userId_provider: { userId: req.user.id, provider: "google" } },
+      create: {
+        userId: req.user.id,
+        provider: "google",
+        providerUserId: String(info.sub),
+        email: String(info.email || req.user.email),
+      },
+      update: {
+        providerUserId: String(info.sub),
+        email: String(info.email || req.user.email),
+      },
+    });
+
+    return ApiResponse.success(res, 200, "Google account linked", linked);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const unlinkGoogleController = async (req, res, next) => {
+  try {
+    await prisma.externalIdentity.deleteMany({
+      where: { userId: req.user.id, provider: "google" },
+    });
+    return ApiResponse.success(res, 200, "Google account unlinked");
   } catch (error) {
     return next(error);
   }

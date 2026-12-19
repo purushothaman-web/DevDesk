@@ -197,10 +197,5 @@ export const sendSlaBreachEmail = async (to, userName, ticketTitle, slaDueAt) =>
       <p>Thanks,<br/><strong>DevDesk Support Team</strong></p>
     `);
 
-    try {
-        await sendMail(to, subject, html);
-        console.log("SLA breach mail sent successfully");
-    } catch (error) {
-        console.error("Failed to send SLA breach mail:", error);
-    }
+    await sendMail(to, subject, html);
 };
