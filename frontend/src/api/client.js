@@ -22,7 +22,9 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401) {
+        const requestUrl = error.config?.url || "";
+        const isAuthAttempt = requestUrl.includes("/auth/login") || requestUrl.includes("/auth/register");
+        if (error.response?.status === 401 && !isAuthAttempt && window.location.pathname !== "/login") {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
             window.location.href = "/login";
