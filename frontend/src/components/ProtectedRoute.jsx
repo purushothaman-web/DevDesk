@@ -8,8 +8,8 @@ const ProtectedRoute = ({ children }) => {
     if (!authReady) {
         return (
             <div className="surface-page flex min-h-screen items-center justify-center">
-                <div className="surface-card rounded-[var(--radius-md)] px-5 py-4 text-sm text-soft">
-                    <div className="mx-auto mb-2 h-6 w-6 animate-spin rounded-full border-2 border-[var(--color-primary-500)] border-t-transparent" />
+                <div className="surface-card rounded-md px-5 py-4 text-sm text-soft">
+                    <div className="mx-auto mb-2 h-6 w-6 animate-spin rounded-full border-2 border-(--color-primary-500) border-t-transparent" />
                     Preparing your workspace...
                 </div>
             </div>

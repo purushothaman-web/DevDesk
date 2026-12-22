@@ -65,11 +65,11 @@ const MyTickets = () => {
                                 toast.error(err?.response?.data?.message || "Delete failed.");
                             }
                         }}
-                        className="rounded bg-[var(--color-danger-bg)] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--color-danger-text)] hover:opacity-80 transition-opacity"
+                        className="rounded bg-(--color-danger-bg) px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-(--color-danger-text) hover:opacity-80 transition-opacity"
                     >
                         Confirm
                     </button>
-                    <button onClick={() => toast.dismiss(t.id)} className="text-[11px] font-bold uppercase tracking-wide text-[var(--color-text-soft)] hover:text-[var(--color-text)]">Cancel</button>
+                    <button onClick={() => toast.dismiss(t.id)} className="text-[11px] font-bold uppercase tracking-wide text-(--color-text-soft) hover:text-(--color-text)">Cancel</button>
                 </div>
             ),
             { duration: 5000 }
@@ -88,7 +88,7 @@ const MyTickets = () => {
         <PageShell
             title="My Tickets"
             subtitle="Track and manage your submitted support requests"
-            className="max-w-[1400px]"
+            className="max-w-350"
             actions={<Button size="lg" onClick={() => setShowModal(true)}>New Ticket</Button>}
         >
             <div className="flex flex-wrap items-center gap-4 mb-2">
@@ -136,19 +136,19 @@ const MyTickets = () => {
                                 return (
                                     <TableRow key={ticket.id}>
                                         <Td>
-                                            <p className="font-bold text-[var(--color-text)] mb-0.5">{ticket.title}</p>
-                                            <p className="text-[11px] uppercase tracking-wider text-[var(--color-primary-600)] font-bold">TKT-{ticket.id}</p>
+                                            <p className="font-bold text-(--color-text) mb-0.5">{ticket.title}</p>
+                                            <p className="text-[11px] uppercase tracking-wider text-(--color-primary-600) font-bold">TKT-{ticket.id}</p>
                                         </Td>
                                         <Td className="hidden sm:table-cell"><Badge label={ticket.priority} tone={toneForPriority(ticket.priority)} /></Td>
                                         <Td className="hidden md:table-cell"><Badge label={ticket.status.replace("_", " ")} tone={toneForStatus(ticket.status)} /></Td>
                                         <Td className="hidden lg:table-cell">
-                                            {slaState ? <Badge label={slaState.label} tone={slaState.tone} size="sm" /> : <span className="text-xs font-medium text-[var(--color-text-soft)]">N/A</span>}
+                                            {slaState ? <Badge label={slaState.label} tone={slaState.tone} size="sm" /> : <span className="text-xs font-medium text-(--color-text-soft)">N/A</span>}
                                         </Td>
-                                        <Td className="hidden lg:table-cell text-[var(--color-text-soft)] font-medium text-right text-sm">{new Date(ticket.createdAt).toLocaleDateString()}</Td>
+                                        <Td className="hidden lg:table-cell text-(--color-text-soft) font-medium text-right text-sm">{new Date(ticket.createdAt).toLocaleDateString()}</Td>
                                         <Td>
                                             <div className="flex justify-end gap-3">
-                                                <Link to={`/tickets/${ticket.id}`} className="focus-ring rounded-[var(--radius-sm)] bg-[var(--color-bg-soft)] px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase text-[var(--color-primary-700)] hover:bg-[var(--color-primary-50)] transition-colors">Open</Link>
-                                                <button onClick={() => handleDelete(ticket.id)} className="focus-ring rounded-[var(--radius-sm)] border border-transparent px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] hover:text-[#9e1c2c] transition-all">Del</button>
+                                                <Link to={`/tickets/${ticket.id}`} className="focus-ring rounded-sm bg-(--color-bg-soft) px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase text-(--color-primary-700) hover:bg-(--color-primary-50) transition-colors">Open</Link>
+                                                <button onClick={() => handleDelete(ticket.id)} className="focus-ring rounded-sm border border-transparent px-3 py-1.5 text-[11px] font-bold tracking-wide uppercase text-(--color-danger-text) hover:bg-(--color-danger-bg) hover:text-[#9e1c2c] transition-all">Del</button>
                                             </div>
                                         </Td>
                                     </TableRow>
@@ -157,8 +157,8 @@ const MyTickets = () => {
                         </tbody>
                     </TableElement>
                     {totalPages > 1 && (
-                        <div className="flex items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface-muted)] px-6 py-4">
-                            <p className="text-[13px] font-medium text-[var(--color-text-soft)]">Page <span className="font-bold text-[var(--color-text)]">{page}</span> of {totalPages}</p>
+                        <div className="flex items-center justify-between border-t border-(--color-border) bg-(--color-surface-muted) px-6 py-4">
+                            <p className="text-[13px] font-medium text-(--color-text-soft)">Page <span className="font-bold text-(--color-text)">{page}</span> of {totalPages}</p>
                             <div className="flex gap-3">
                                 <Button size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
                                 <Button size="sm" variant="secondary" disabled={page === totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next</Button>

@@ -87,13 +87,13 @@ const UsersPage = () => {
                                     <TableRow key={user.id}>
                                         <Td>
                                             <div className="flex items-center gap-3">
-                                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-100)] text-sm font-extrabold text-[var(--color-primary-700)] shadow-sm">
+                                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--color-primary-100) text-sm font-extrabold text-(--color-primary-700) shadow-sm">
                                                     {user.name?.charAt(0)?.toUpperCase()}
                                                 </div>
                                                 <div>
-                                                    <p className="font-bold text-[var(--color-text)] tracking-tight">{user.name}</p>
+                                                    <p className="font-bold text-(--color-text) tracking-tight">{user.name}</p>
                                                     {isMe && (
-                                                        <p className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--color-primary-500)]">You</p>
+                                                        <p className="text-[10px] font-extrabold uppercase tracking-widest text-(--color-primary-500)">You</p>
                                                     )}
                                                 </div>
                                             </div>
@@ -115,7 +115,7 @@ const UsersPage = () => {
                                                     value={user.role}
                                                     disabled={updating === user.id}
                                                     onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                                                    className="focus-ring rounded-full border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[var(--color-text)] outline-none transition-colors hover:bg-[var(--color-border)] disabled:opacity-50"
+                                                    className="focus-ring rounded-full border border-(--color-border) bg-(--color-bg-soft) px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-(--color-text) outline-none transition-colors hover:bg-(--color-border) disabled:opacity-50"
                                                 >
                                                     {ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
                                                 </select>
@@ -126,7 +126,7 @@ const UsersPage = () => {
                             })}
                         </tbody>
                     </TableElement>
-                    <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-muted)] px-5 py-3">
+                    <div className="border-t border-(--color-border) bg-(--color-surface-muted) px-5 py-3">
                         <p className="text-[11px] font-extrabold uppercase tracking-widest text-soft">
                             {users.length} member{users.length !== 1 ? "s" : ""} total
                         </p>

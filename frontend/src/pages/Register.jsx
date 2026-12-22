@@ -39,12 +39,12 @@ const Register = () => {
             footer={
                 <>
                     Already have an account?{" "}
-                    <Link to="/login" className="focus-ring rounded font-bold text-[var(--color-primary-700)] hover:underline underline-offset-4">Sign in</Link>
+                    <Link to="/login" className="focus-ring rounded font-bold text-(--color-primary-700) hover:underline underline-offset-4">Sign in</Link>
                 </>
             }
         >
-            <div className="mb-6 flex gap-3 text-left text-[13px] font-medium text-[var(--color-text-soft)] bg-[var(--color-surface-muted)] p-4 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)]">
-                <svg className="h-5 w-5 shrink-0 text-[var(--color-primary-500)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <div className="mb-6 flex gap-3 text-left text-[13px] font-medium text-(--color-text-soft) bg-(--color-surface-muted) p-4 rounded-md border border-dashed border-(--color-border)">
+                <svg className="h-5 w-5 shrink-0 text-(--color-primary-500)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                 Creating an account will automatically establish a new workspace for your organization. You will become the Admin.
             </div>
             <form onSubmit={handleSubmit} className="space-y-5">

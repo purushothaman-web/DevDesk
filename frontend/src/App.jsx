@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -11,7 +11,8 @@ import Profile from "./pages/Profile";
 import UsersPage from "./pages/UsersPage";
 import OrganizationsPage from "./pages/OrganizationsPage";
 import SlaSettings from "./pages/SlaSettings";
-import Landing from "./pages/Landing";
+import HelpCenter from "./pages/HelpCenter";
+import FeedbackPage from "./pages/FeedbackPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
 
@@ -26,17 +27,35 @@ const RoleRoute = ({ children, allowedRoles }) => {
 
 const CatchAll = () => {
   const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={user.role === "USER" ? "/tickets" : "/dashboard"} replace />;
+  const homeHref = !user ? "/login" : user.role === "USER" ? "/tickets" : "/dashboard";
+  const homeLabel = !user ? "Go to Login" : user.role === "USER" ? "Go to My Tickets" : "Go to Dashboard";
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-(--color-bg) p-6 text-center">
+      <div className="max-w-md space-y-4 rounded-lg border border-(--color-border) bg-(--color-surface) p-8 shadow-(--shadow-sm)">
+        <h1 className="text-xl font-extrabold text-(--color-text)">Page unavailable</h1>
+        <p className="text-sm text-(--color-text-soft)">
+          This link is unavailable or does not exist in your workspace.
+        </p>
+        <Link
+          to={homeHref}
+          className="focus-ring inline-flex min-h-11 items-center justify-center rounded-sm bg-(--color-primary-500) px-5 text-sm font-semibold text-white hover:bg-(--color-primary-600)"
+        >
+          {homeLabel}
+        </Link>
+      </div>
+    </main>
+  );
 };
 
 const Home = () => {
   const { user, authReady } = useAuth();
-  if (!authReady) return null;
+  if (!authReady) {
+    return <div className="min-h-screen bg-(--color-bg)" aria-busy="true" />;
+  }
   if (user) {
     return <Navigate to={user.role === "USER" ? "/tickets" : "/dashboard"} replace />;
   }
-  return <Landing />;
+  return <Navigate to="/login" replace />;
 };
 
 function App() {
@@ -48,6 +67,8 @@ function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/feedback/:token" element={<FeedbackPage />} />
+        <Route path="/help" element={<ProtectedRoute><HelpCenter /></ProtectedRoute>} />
 
         <Route path="/dashboard" element={
           <ProtectedRoute>

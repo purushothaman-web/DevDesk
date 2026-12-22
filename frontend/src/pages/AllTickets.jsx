@@ -1,8 +1,15 @@
 import { useEffect, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import PageShell from "../components/layout/PageShell";
 import CreateTicketModal from "../components/CreateTicketModal";
-import { getAllTickets, updateTicketStatus, assignTicket } from "../api/tickets";
+import {
+    getAllTickets,
+    getAtRiskTickets,
+    updateTicketStatus,
+    assignTicket,
+    autoAssignTicket,
+    getTicketChanges,
+} from "../api/tickets";
 import { getAgents } from "../api/auth";
 import { useAuth } from "../context/AuthContext";
 import toast from "react-hot-toast";
@@ -20,21 +27,26 @@ const toneForPriority = (priority) => (priority === "HIGH" ? "danger" : priority
 
 const AllTickets = () => {
     const { user } = useAuth();
-    const isAgent = user?.role === "AGENT";
-    const isAdmin = user?.role === "ADMIN";
+    const [searchParams, setSearchParams] = useSearchParams();
+    const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+
+    const initialView = searchParams.get("view") || "team";
+    const [activeView, setActiveView] = useState(initialView);
     const [tickets, setTickets] = useState([]);
+    const [selectedTicket, setSelectedTicket] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [agents, setAgents] = useState([]);
     const [filters, setFilters] = useState({ status: "", priority: "" });
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
-    const [assignedToMe, setAssignedToMe] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
     const [selectedIds, setSelectedIds] = useState(new Set());
     const [bulkActionLoading, setBulkActionLoading] = useState(false);
     const [showModal, setShowModal] = useState(false);
+    const [pendingUpdatesCount, setPendingUpdatesCount] = useState(0);
+    const [cursor, setCursor] = useState(0);
 
     useEffect(() => {
         const timer = setTimeout(() => setDebouncedSearch(searchTerm), 400);
@@ -43,40 +55,107 @@ const AllTickets = () => {
 
     const fetchTickets = useCallback(async () => {
         setLoading(true);
+        setError("");
         try {
-            const params = { page, limit: 10 };
-            if (filters.status) params.status = filters.status;
-            if (filters.priority) params.priority = filters.priority;
-            if (assignedToMe && user?.id) params.assignedToId = user.id;
-            if (debouncedSearch) params.search = debouncedSearch;
-            const res = await getAllTickets(params);
-            setTickets(res.data.data.tickets);
-            setTotalPages(res.data.data.totalPages);
+            if (activeView === "at-risk") {
+                const res = await getAtRiskTickets({ limit: 25 });
+                const items = (res.data.data?.items || []).map((i) => ({
+                    ...i.ticket,
+                    _atRiskReason: i.reason,
+                }));
+                setTickets(items);
+                setTotalPages(1);
+                setSelectedTicket((prev) => items.find((t) => t.id === prev?.id) || items[0] || null);
+            } else {
+                const params = { page, limit: 10 };
+                if (filters.status) params.status = filters.status;
+                if (filters.priority) params.priority = filters.priority;
+                if (activeView === "mine" && user?.id) params.assignedToId = user.id;
+                if (debouncedSearch) params.search = debouncedSearch;
+                const res = await getAllTickets(params);
+                let list = res.data.data.tickets || [];
+                if (activeView === "unassigned") {
+                    list = list.filter((t) => !t.assignedToId);
+                }
+                setTickets(list);
+                setTotalPages(res.data.data.totalPages || 1);
+                setSelectedTicket((prev) => list.find((t) => t.id === prev?.id) || list[0] || null);
+            }
             setSelectedIds(new Set());
+            setPendingUpdatesCount(0);
         } catch (err) {
             setError(err?.response?.data?.message || "Failed to load tickets.");
         } finally {
             setLoading(false);
         }
-    }, [filters, page, assignedToMe, debouncedSearch, user?.id]);
+    }, [activeView, filters, page, debouncedSearch, user?.id]);
 
-    useEffect(() => { fetchTickets(); }, [fetchTickets]);
     useEffect(() => {
-        if (isAdmin) getAgents().then((res) => setAgents(res.data.data)).catch(() => {});
+        fetchTickets();
+    }, [fetchTickets]);
+
+    useEffect(() => {
+        if (isAdmin) getAgents().then((res) => setAgents(res.data.data || [])).catch(() => {});
     }, [isAdmin]);
+
+    // F3: Poll changes cursor without jumping scroll position
+    useEffect(() => {
+        const interval = setInterval(async () => {
+            try {
+                const res = await getTicketChanges(cursor);
+                const payload = res.data.data;
+                if (payload?.snapshotRequired) {
+                    setPendingUpdatesCount((c) => Math.max(c, 1));
+                    if (payload.nextCursor) setCursor(payload.nextCursor);
+                } else if (payload?.events?.length > 0) {
+                    setPendingUpdatesCount((c) => c + payload.events.length);
+                    setCursor(payload.nextCursor);
+                }
+            } catch {
+                // silent fallback
+            }
+        }, 12_000);
+        return () => clearInterval(interval);
+    }, [cursor]);
+
+    const switchView = (view) => {
+        setActiveView(view);
+        setPage(1);
+        setSearchParams(view === "team" ? {} : { view });
+    };
 
     const handleCreated = (newTicket) => {
         setTickets((prev) => [newTicket, ...prev]);
+        setSelectedTicket(newTicket);
         setTotalPages((prev) => Math.max(prev, 1));
     };
 
-    const handleStatusChange = async (id, status) => {
+    const handleStatusChange = async (ticket, status) => {
         try {
-            await updateTicketStatus(id, status);
-            setTickets((prev) => prev.map((ticket) => (ticket.id === id ? { ...ticket, status } : ticket)));
+            const res = await updateTicketStatus(ticket.id, status, { expectedVersion: ticket.version });
+            const updated = res.data.data;
+            setTickets((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, ...updated } : t)));
+            if (selectedTicket?.id === ticket.id) setSelectedTicket((p) => ({ ...p, ...updated }));
             toast.success("Status updated.");
-        } catch {
-            toast.error("Status update failed.");
+        } catch (err) {
+            toast.error(err?.response?.data?.message || "Status update failed.");
+        }
+    };
+
+    const handleAutoAssign = async (ticket) => {
+        try {
+            const res = await autoAssignTicket(ticket.id, {
+                expectedVersion: ticket.version,
+                requestId: `auto-${ticket.id}-${Date.now()}`,
+            });
+            if (res.data.data?.queued) {
+                toast.error("No eligible agent available; ticket remains queued.");
+                return;
+            }
+            toast.success("Assigned via workload balance.");
+            fetchTickets();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || "Auto-assignment failed.");
         }
     };
 
@@ -138,158 +217,224 @@ const AllTickets = () => {
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.setAttribute("href", url);
-        link.setAttribute("download", `tickets_export_${new Date().toISOString().split("T")[0]}.csv`);
-        document.body.appendChild(link);
+        link.href = url;
+        link.download = `devdesk-tickets-${new Date().toISOString().split("T")[0]}.csv`;
         link.click();
-        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     };
 
     return (
         <PageShell
-            title="All Tickets"
-            subtitle="Manage and triage support tickets."
+            title="Dispatch Workbench"
+            subtitle="Dense queue triage, workload assignment, and live updates."
+            className="max-w-400"
             actions={
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                    {pendingUpdatesCount > 0 && (
+                        <Button variant="secondary" onClick={fetchTickets}>
+                            {pendingUpdatesCount} new update{pendingUpdatesCount !== 1 ? "s" : ""} — Refresh
+                        </Button>
+                    )}
                     <Button onClick={() => setShowModal(true)}>New Ticket</Button>
                     <Button variant="secondary" onClick={handleExportCSV} disabled={tickets.length === 0}>Export CSV</Button>
                 </div>
             }
         >
-            {/* Filter Toolbar */}
-            <div className="mb-4 flex flex-wrap gap-3 items-center rounded-[var(--radius-xl)] bg-[var(--color-surface)] p-3 border border-[var(--color-border)] shadow-sm">
-                <div className="flex-1 min-w-[200px]">
-                    <Input value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }} placeholder="Search tickets..." aria-label="Search tickets" />
-                </div>
-                <Select name="status" value={filters.status} onChange={(e) => { setFilters((prev) => ({ ...prev, status: e.target.value })); setPage(1); }} className="w-40">
-                    <option value="">All Statuses</option>
-                    {STATUSES.map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
-                </Select>
-                <Select name="priority" value={filters.priority} onChange={(e) => { setFilters((prev) => ({ ...prev, priority: e.target.value })); setPage(1); }} className="w-40">
-                    <option value="">All Priorities</option>
-                    {PRIORITIES.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-                </Select>
-                {isAgent && (
-                    <Button size="sm" variant={assignedToMe ? "primary" : "ghost"} onClick={() => { setAssignedToMe((prev) => !prev); setPage(1); }}>
-                        Assigned to me
-                    </Button>
-                )}
-                {(filters.status || filters.priority || searchTerm) && (
-                    <Button size="sm" variant="ghost" onClick={() => { setFilters({ status: "", priority: "" }); setSearchTerm(""); setPage(1); }} className="text-[var(--color-danger-text)]">
-                        Clear
-                    </Button>
-                )}
-            </div>
-
-            {/* Bulk Action Bar */}
-            {selectedIds.size > 0 && (
-                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--color-primary-300)] bg-[var(--color-primary-50)] px-5 py-3">
-                    <p className="text-[12px] font-extrabold uppercase tracking-widest text-[var(--color-primary-700)]">{selectedIds.size} selected</p>
-                    <Select disabled={bulkActionLoading} onChange={(e) => { handleBulkStatus(e.target.value); e.target.value = ""; }} className="w-44">
-                        <option value="">Change Status…</option>
-                        {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-                    </Select>
-                    {isAdmin && (
-                        <Select disabled={bulkActionLoading} onChange={(e) => { handleBulkAssign(e.target.value); e.target.value = ""; }} className="w-44">
-                            <option value="">Assign To…</option>
-                            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </Select>
-                    )}
-                    <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Cancel</Button>
-                </div>
-            )}
-
             {error && <Alert tone="danger">{error}</Alert>}
 
-            {loading ? (
-                <LoadingRows rows={5} />
-            ) : tickets.length === 0 ? (
-                <EmptyState title="No tickets found" description="No tickets match the current filters." />
-            ) : (
-                <Table>
-                    <TableElement>
-                        <TableHead>
-                            <tr>
-                                <Th className="w-8">
-                                    <input type="checkbox" checked={selectedIds.size === tickets.length && tickets.length > 0} onChange={toggleSelectAll} />
-                                </Th>
-                                <Th>Title</Th>
-                                {user?.role === "SUPER_ADMIN" && <Th className="hidden sm:table-cell">Organization</Th>}
-                                <Th className="hidden sm:table-cell">Requester</Th>
-                                <Th className="hidden sm:table-cell">Priority</Th>
-                                <Th>Status</Th>
-                                <Th className="hidden md:table-cell">SLA</Th>
-                                <Th className="hidden md:table-cell">Due Date</Th>
-                                <Th className="text-right">Actions</Th>
-                            </tr>
-                        </TableHead>
-                        <tbody>
-                            {tickets.map((ticket) => {
-                                const isOverdue = ticket.dueDate && new Date(ticket.dueDate) < new Date() && ticket.status !== "CLOSED" && ticket.status !== "RESOLVED";
-                                const slaState = getSlaState(ticket);
-                                return (
-                                    <TableRow key={ticket.id} className={selectedIds.has(ticket.id) ? "bg-[var(--color-primary-50)]" : ""}>
-                                        <Td>
-                                            <input type="checkbox" checked={selectedIds.has(ticket.id)} onChange={() => toggleSelectOne(ticket.id)} />
-                                        </Td>
-                                        <Td className="font-bold text-[var(--color-text)] tracking-tight max-w-xs truncate">{ticket.title}</Td>
-                                        {user?.role === "SUPER_ADMIN" && (
-                                            <Td className="hidden sm:table-cell">
-                                                <Badge label={ticket.organization?.name || "None"} tone="neutral" />
-                                            </Td>
-                                        )}
-                                        <Td className="hidden sm:table-cell font-medium text-soft">{ticket.user?.name}</Td>
-                                        <Td className="hidden sm:table-cell">
-                                            <Badge label={ticket.priority} tone={toneForPriority(ticket.priority)} />
-                                        </Td>
-                                        <Td>
-                                            <select
-                                                value={ticket.status}
-                                                onChange={(e) => handleStatusChange(ticket.id, e.target.value)}
-                                                className="focus-ring rounded-full border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[var(--color-text)] outline-none transition-colors hover:bg-[var(--color-border)]"
-                                            >
-                                                {STATUSES.map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
-                                            </select>
-                                        </Td>
-                                        <Td className="hidden md:table-cell">
-                                            {slaState ? (
-                                                <div className="space-y-1">
-                                                    <Badge label={slaState.label} tone={slaState.tone} />
-                                                    <p className="text-[10px] font-semibold text-soft">Due {formatDateTime(ticket.slaDueAt)}</p>
-                                                </div>
-                                            ) : <span className="text-[11px] font-bold tracking-widest text-soft uppercase">N/A</span>}
-                                        </Td>
-                                        <Td className={`hidden md:table-cell text-[12px] font-bold ${isOverdue ? "text-[var(--color-danger-text)]" : "text-soft"}`}>
-                                            {ticket.dueDate ? (isOverdue ? "Overdue" : new Date(ticket.dueDate).toLocaleDateString()) : "—"}
-                                        </Td>
-                                        <Td>
-                                            <div className="flex justify-end">
-                                                <Link
-                                                    to={`/tickets/${ticket.id}`}
-                                                    className="focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-muted)] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[var(--color-text)] hover:border-[var(--color-primary-300)] hover:bg-[var(--color-primary-50)] hover:text-[var(--color-primary-700)] transition-colors"
-                                                >
-                                                    View →
-                                                </Link>
-                                            </div>
-                                        </Td>
-                                    </TableRow>
-                                );
-                            })}
-                        </tbody>
-                    </TableElement>
-                    {totalPages > 1 && (
-                        <div className="flex items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface-muted)] px-5 py-3">
-                            <p className="text-[11px] font-extrabold uppercase tracking-widest text-soft">Page {page} of {totalPages}</p>
-                            <div className="flex gap-2">
-                                <Button size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>← Prev</Button>
-                                <Button size="sm" variant="secondary" disabled={page === totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next →</Button>
-                            </div>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                {/* Left Rail: Queue Views */}
+                <aside aria-label="Queue views" className="lg:col-span-2 flex flex-row lg:flex-col gap-1.5 overflow-x-auto pb-1">
+                    {[
+                        { id: "mine", label: "Mine" },
+                        { id: "team", label: "Team" },
+                        { id: "at-risk", label: "At risk" },
+                        { id: "unassigned", label: "Unassigned" },
+                    ].map((v) => (
+                        <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => switchView(v.id)}
+                            className={`focus-ring min-h-11 rounded-sm px-3.5 py-2 text-left text-xs font-extrabold uppercase tracking-wider transition-colors whitespace-nowrap ${
+                                activeView === v.id
+                                    ? "bg-(--color-primary-500) text-white"
+                                    : "border border-(--color-border) bg-(--color-surface) text-(--color-text) hover:bg-(--color-bg-soft)"
+                            }`}
+                        >
+                            {v.label}
+                        </button>
+                    ))}
+                </aside>
+
+                {/* Center Pane: Queue List */}
+                <div className="lg:col-span-7 space-y-3 min-w-0">
+                    <div className="flex flex-wrap gap-2.5 items-center rounded-md bg-(--color-surface) p-3 border border-(--color-border)">
+                        <div className="flex-1 min-w-45">
+                            <Input value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }} placeholder="Search tickets..." aria-label="Search tickets" />
+                        </div>
+                        <Select name="status" value={filters.status} onChange={(e) => { setFilters((prev) => ({ ...prev, status: e.target.value })); setPage(1); }} className="w-36" aria-label="Filter by status">
+                            <option value="">All Statuses</option>
+                            {STATUSES.map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
+                        </Select>
+                        <Select name="priority" value={filters.priority} onChange={(e) => { setFilters((prev) => ({ ...prev, priority: e.target.value })); setPage(1); }} className="w-36" aria-label="Filter by priority">
+                            <option value="">All Priorities</option>
+                            {PRIORITIES.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+                        </Select>
+                    </div>
+
+                    {selectedIds.size > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-(--color-primary-300) bg-(--color-primary-50) px-4 py-2.5">
+                            <p className="text-xs font-extrabold uppercase tracking-wider text-(--color-primary-700) tabular-nums">{selectedIds.size} selected</p>
+                            <Select aria-label="Bulk status" disabled={bulkActionLoading} onChange={(e) => { handleBulkStatus(e.target.value); e.target.value = ""; }} className="w-40">
+                                <option value="">Change Status…</option>
+                                {STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+                            </Select>
+                            {isAdmin && (
+                                <Select aria-label="Bulk assign" disabled={bulkActionLoading} onChange={(e) => { handleBulkAssign(e.target.value); e.target.value = ""; }} className="w-40">
+                                    <option value="">Assign To…</option>
+                                    {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                </Select>
+                            )}
                         </div>
                     )}
-                </Table>
-            )}
 
-            {showModal && <CreateTicketModal onClose={() => setShowModal(false)} onCreated={handleCreated} />}
+                    {loading ? (
+                        <LoadingRows rows={5} />
+                    ) : tickets.length === 0 ? (
+                        <EmptyState
+                            title="No Tickets in View"
+                            description="Adjust filters or create a new ticket to populate this queue."
+                        />
+                    ) : (
+                        <Table>
+                            <TableElement>
+                                <TableHead>
+                                    <tr>
+                                        <Th className="w-8">
+                                            <input type="checkbox" aria-label="Select all tickets" checked={selectedIds.size === tickets.length && tickets.length > 0} onChange={toggleSelectAll} />
+                                        </Th>
+                                        <Th>Title</Th>
+                                        <Th className="hidden sm:table-cell">Priority</Th>
+                                        <Th>Status</Th>
+                                        <Th className="hidden md:table-cell">SLA</Th>
+                                        <Th className="text-right">Actions</Th>
+                                    </tr>
+                                </TableHead>
+                                <tbody>
+                                    {tickets.map((ticket) => {
+                                        const slaState = getSlaState(ticket);
+                                        const isSelected = selectedTicket?.id === ticket.id;
+                                        return (
+                                            <TableRow
+                                                key={ticket.id}
+                                                onClick={() => setSelectedTicket(ticket)}
+                                                className={`cursor-pointer ${isSelected ? "border-l-4 border-l-(--color-primary-500) bg-(--color-primary-50)/50" : ""}`}
+                                            >
+                                                <Td onClick={(e) => e.stopPropagation()}>
+                                                    <input type="checkbox" aria-label={`Select ${ticket.title}`} checked={selectedIds.has(ticket.id)} onChange={() => toggleSelectOne(ticket.id)} />
+                                                </Td>
+                                                <Td className="font-bold text-(--color-text) max-w-55 truncate">
+                                                    <div>{ticket.title}</div>
+                                                    <div className="text-[11px] font-medium text-(--color-text-soft)">
+                                                        {ticket.assignedTo?.name || "Unassigned"}
+                                                    </div>
+                                                </Td>
+                                                <Td className="hidden sm:table-cell">
+                                                    <Badge label={ticket.priority} tone={toneForPriority(ticket.priority)} />
+                                                </Td>
+                                                <Td onClick={(e) => e.stopPropagation()}>
+                                                    <select
+                                                        aria-label={`Status for ${ticket.title}`}
+                                                        value={ticket.status}
+                                                        onChange={(e) => handleStatusChange(ticket, e.target.value)}
+                                                        className="focus-ring rounded-sm border border-(--color-border) bg-(--color-surface-muted) px-2 py-1 text-[11px] font-bold uppercase text-(--color-text)"
+                                                    >
+                                                        {STATUSES.map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
+                                                    </select>
+                                                </Td>
+                                                <Td className="hidden md:table-cell tabular-nums">
+                                                    {slaState ? (
+                                                        <div>
+                                                            <Badge label={slaState.label} tone={slaState.tone} size="sm" />
+                                                            <p className="text-[10px] text-(--color-text-soft) mt-0.5">{formatDateTime(ticket.slaDueAt)}</p>
+                                                        </div>
+                                                    ) : <span className="text-xs text-(--color-text-muted)">N/A</span>}
+                                                </Td>
+                                                <Td onClick={(e) => e.stopPropagation()}>
+                                                    <div className="flex justify-end">
+                                                        <Link
+                                                            to={`/tickets/${ticket.id}`}
+                                                            className="focus-ring inline-flex min-h-9 items-center rounded-sm border border-(--color-border) bg-(--color-surface-muted) px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-(--color-text) hover:bg-(--color-primary-50)"
+                                                        >
+                                                            View →
+                                                        </Link>
+                                                    </div>
+                                                </Td>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </tbody>
+                            </TableElement>
+                            {totalPages > 1 && (
+                                <div className="flex items-center justify-between border-t border-(--color-border) bg-(--color-surface-muted) px-5 py-3">
+                                    <p className="text-xs font-bold tabular-nums text-(--color-text-soft)">Page {page} of {totalPages}</p>
+                                    <div className="flex gap-2">
+                                        <Button size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>← Prev</Button>
+                                        <Button size="sm" variant="secondary" disabled={page === totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next →</Button>
+                                    </div>
+                                </div>
+                            )}
+                        </Table>
+                    )}
+                </div>
+
+                {/* Right Pane: Selected Ticket & Next Action */}
+                <aside aria-label="Selected conversation preview" className="hidden lg:block lg:col-span-3">
+                    <div className="sticky top-20 rounded-md border border-(--color-border) bg-(--color-surface) p-5 space-y-4">
+                        {selectedTicket ? (
+                            <>
+                                <div className="flex items-center justify-between gap-2 border-b border-(--color-border) pb-3">
+                                    <span className="font-mono text-xs font-bold tabular-nums text-(--color-text-soft)">v{selectedTicket.version ?? 0}</span>
+                                    <Badge label={selectedTicket.priority} tone={toneForPriority(selectedTicket.priority)} size="sm" />
+                                </div>
+                                <h2 className="text-base font-bold text-(--color-text)">{selectedTicket.title}</h2>
+                                <p className="text-sm text-(--color-text-soft) line-clamp-4">{selectedTicket.description}</p>
+                                <dl className="space-y-1.5 text-xs border-t border-(--color-border) pt-3">
+                                    <div className="flex justify-between">
+                                        <dt className="text-(--color-text-soft)">Owner</dt>
+                                        <dd className="font-bold">{selectedTicket.assignedTo?.name || "Unassigned"}</dd>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <dt className="text-(--color-text-soft)">Requester</dt>
+                                        <dd className="font-bold">{selectedTicket.user?.name || "—"}</dd>
+                                    </div>
+                                </dl>
+                                <div className="flex flex-col gap-2 pt-2">
+                                    <Button variant="secondary" onClick={() => handleAutoAssign(selectedTicket)}>
+                                        Auto-Assign (Workload)
+                                    </Button>
+                                    <Link
+                                        to={`/tickets/${selectedTicket.id}`}
+                                        className="focus-ring inline-flex min-h-11 items-center justify-center rounded-sm bg-(--color-primary-500) px-4 text-sm font-semibold text-white hover:bg-(--color-primary-600)"
+                                    >
+                                        Open Full Thread
+                                    </Link>
+                                </div>
+                            </>
+                        ) : (
+                            <p className="text-sm text-(--color-text-soft)">Select a ticket row to inspect details and dispatch actions.</p>
+                        )}
+                    </div>
+                </aside>
+            </div>
+
+            {showModal && (
+                <CreateTicketModal
+                    isOpen={showModal}
+                    onClose={() => setShowModal(false)}
+                    onCreated={handleCreated}
+                />
+            )}
         </PageShell>
     );
 };
