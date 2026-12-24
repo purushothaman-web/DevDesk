@@ -1,14 +1,14 @@
 const variants = {
-    primary: "bg-[var(--color-primary-500)] text-white shadow-sm hover:shadow-md hover:bg-[var(--color-primary-600)] hover:-translate-y-[1px]",
-    secondary: "bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] shadow-sm hover:border-[var(--color-border-strong)] hover:shadow-md hover:-translate-y-[1px]",
-    ghost: "bg-transparent text-[var(--color-text-soft)] hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-text)]",
-    danger: "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:bg-[#ffe0e4] hover:text-[#9e1c2c]",
+    primary: "bg-(--color-primary-500) text-white shadow-xs hover:bg-(--color-primary-600)",
+    secondary: "bg-(--color-surface) text-(--color-text) border border-(--color-border) shadow-xs hover:border-(--color-border-strong) hover:bg-(--color-surface-muted)",
+    ghost: "bg-transparent text-(--color-text-soft) hover:bg-(--color-bg-soft) hover:text-(--color-text)",
+    danger: "bg-(--color-danger-bg) text-(--color-danger-text) border border-(--color-danger-border) hover:opacity-90",
 };
 
 const sizes = {
-    sm: "h-9 px-4 text-[13px] rounded-[var(--radius-sm)]",
-    md: "h-11 px-5 text-sm rounded-[var(--radius-md)]",
-    lg: "h-12 px-6 text-base rounded-[var(--radius-md)]",
+    sm: "h-9 px-3.5 text-[13px] rounded-sm",
+    md: "h-10.5 px-4 text-sm rounded-sm",
+    lg: "h-11 px-5 text-sm rounded-sm",
 };
 
 const Spinner = () => (
@@ -34,8 +34,8 @@ const Button = ({
         type={type}
         disabled={disabled || loading}
         className={[
-            "focus-ring inline-flex items-center justify-center gap-2.5 font-semibold transition-all duration-[var(--duration-base)]",
-            "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:transform-none disabled:hover:shadow-none",
+            "focus-ring inline-flex items-center justify-center gap-2 font-semibold transition-[transform,background-color,border-color,box-shadow,opacity] duration-140 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]",
+            "disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
             variants[variant],
             sizes[size],
             fullWidth ? "w-full" : "",

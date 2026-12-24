@@ -74,7 +74,7 @@ const SlaCountdown = ({ slaDueAt, compact = false }) => {
     }
 
     return (
-        <div className={`inline-flex items-center gap-2 rounded-[var(--radius-lg)] border px-3 py-2 ${bgClass}`}>
+        <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 ${bgClass}`}>
             <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
             <div>
                 <p className={`text-[11px] font-extrabold uppercase tracking-widest ${colorClass}`}>

@@ -1,12 +1,28 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+    Building2,
+    Clock,
+    Inbox,
+    LayoutDashboard,
+    LogOut,
+    Menu,
+    Monitor,
+    Moon,
+    Sun,
+    Ticket,
+    User,
+    Users,
+    X,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import Badge from "./ui/Badge";
-import Button from "./ui/Button";
-import logo from "../assets/logo.png";
+import BrandMark from "./ui/BrandMark";
 
 const Navbar = () => {
     const { user, logout } = useAuth();
+    const { theme, setTheme } = useTheme();
     const navigate = useNavigate();
     const location = useLocation();
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -15,110 +31,214 @@ const Navbar = () => {
 
     const links = useMemo(() => {
         const base = [];
-        if (isAdminOrAgent || user?.role === "SUPER_ADMIN") base.push({ to: "/dashboard", label: "Dashboard" });
-        if (user?.role !== "ADMIN" && user?.role !== "SUPER_ADMIN") base.push({ to: "/tickets", label: "My Tickets" });
-        if (isAdminOrAgent || user?.role === "SUPER_ADMIN") base.push({ to: "/tickets/all", label: "All Tickets" });
-        if (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") base.push({ to: "/users", label: "Users" });
-        if (user?.role === "SUPER_ADMIN") base.push({ to: "/organizations", label: "Organizations" });
-        if (user?.role === "ADMIN") base.push({ to: "/settings/sla", label: "SLA Settings" });
-        base.push({ to: "/profile", label: "Profile" });
+        if (isAdminOrAgent || user?.role === "SUPER_ADMIN") {
+            base.push({ to: "/dashboard", label: "Dashboard", icon: LayoutDashboard });
+        }
+        if (user?.role !== "ADMIN" && user?.role !== "SUPER_ADMIN") {
+            base.push({ to: "/tickets", label: "My Tickets", icon: Ticket });
+        }
+        if (isAdminOrAgent || user?.role === "SUPER_ADMIN") {
+            base.push({ to: "/tickets/all", label: "All Tickets", icon: Inbox });
+        }
+        if (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") {
+            base.push({ to: "/users", label: "Users", icon: Users });
+        }
+        if (user?.role === "SUPER_ADMIN") {
+            base.push({ to: "/organizations", label: "Organizations", icon: Building2 });
+        }
+        if (user?.role === "ADMIN") {
+            base.push({ to: "/settings/sla", label: "SLA Settings", icon: Clock });
+        }
+        base.push({ to: "/profile", label: "Profile", icon: User });
         return base;
     }, [isAdminOrAgent, user?.role]);
 
-    const activeClass = (path) =>
-        location.pathname === path
-            ? "bg-[var(--color-bg-soft)] text-[var(--color-primary-700)] font-bold tracking-wide shadow-sm"
-            : "text-[var(--color-text-soft)] font-semibold hover:bg-[var(--color-primary-50)] hover:text-[var(--color-text)] transition-all";
+    const linkClass = (path) => {
+        const active = location.pathname === path;
+        return active
+            ? "bg-(--color-primary-50) text-(--color-primary-700) font-semibold"
+            : "text-(--color-text-soft) font-medium hover:bg-(--color-bg-soft) hover:text-(--color-text)";
+    };
 
     const handleLogout = () => {
+        setDrawerOpen(false);
         logout();
         navigate("/login");
     };
 
+    const homeRoute = user?.role === "USER" ? "/tickets" : "/dashboard";
+
+    const themeOptions = [
+        { value: "system", label: "System", icon: Monitor },
+        { value: "light", label: "Light", icon: Sun },
+        { value: "dark", label: "Dark", icon: Moon },
+    ];
+
+    const sidebarFooter = (
+        <div className="space-y-3 border-t border-(--color-border) pt-4">
+            <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-medium text-(--color-text-soft)">Theme</span>
+                <div
+                    role="group"
+                    aria-label="Theme"
+                    className="inline-flex items-center rounded-md border border-(--color-border) bg-(--color-surface-muted) p-0.5"
+                >
+                    {themeOptions.map((opt) => {
+                        const Icon = opt.icon;
+                        const active = theme === opt.value;
+                        return (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setTheme(opt.value)}
+                                aria-label={`${opt.label} theme`}
+                                aria-pressed={active}
+                                title={`${opt.label} theme`}
+                                className={`focus-ring inline-flex h-7 w-7 items-center justify-center rounded-sm transition-[background-color,color,box-shadow] duration-140 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                                    active
+                                        ? "bg-(--color-surface) text-(--color-text) shadow-(--shadow-xs)"
+                                        : "text-(--color-text-muted) hover:text-(--color-text)"
+                                }`}
+                            >
+                                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2.5 rounded-md border border-(--color-border) bg-(--color-surface-muted) p-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-(--color-primary-50) text-xs font-bold text-(--color-primary-700)">
+                        {user?.name?.charAt(0).toUpperCase() || "U"}
+                    </span>
+                    <div className="min-w-0">
+                        <p className="truncate text-[13px] font-semibold text-(--color-text)">{user?.name}</p>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                            <Badge
+                                label={user?.role}
+                                tone={user?.role === "ADMIN" ? "primary" : user?.role === "AGENT" ? "info" : "neutral"}
+                                size="sm"
+                            />
+                        </div>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onClick={handleLogout}
+                    aria-label="Logout"
+                    title="Sign out"
+                    className="focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-(--color-text-soft) transition-[background-color,color,transform] duration-140 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-(--color-danger-bg) hover:text-(--color-danger-text) active:scale-95"
+                >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+    );
+
     return (
         <>
-            <nav className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-[#fcfdfef0] backdrop-blur-md">
-                <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-6 py-2">
-                    <Link to="/dashboard" className="focus-ring inline-flex items-center gap-2 rounded-[var(--radius-sm)] py-1 hover:opacity-80 transition-opacity">
-                        <img src={logo} alt="DevDesk" className="h-14 w-auto object-contain drop-shadow-sm" />
+            {/* Desktop Left Sidebar */}
+            <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r border-(--color-border) bg-(--color-surface) px-3.5 py-4 lg:flex">
+                <div className="space-y-6">
+                    <Link
+                        to={homeRoute}
+                        className="focus-ring flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-opacity hover:opacity-85"
+                    >
+                        <BrandMark className="h-7 w-7 shrink-0" />
+                        <div className="min-w-0">
+                            <span className="block text-[15px] font-bold tracking-tight text-(--color-text) leading-tight">
+                                DevDesk
+                            </span>
+                            {user?.organizationName ? (
+                                <span className="block truncate text-[11px] font-medium text-(--color-text-muted)">
+                                    {user.organizationName}
+                                </span>
+                            ) : null}
+                        </div>
                     </Link>
 
-                    <div className="hidden items-center gap-2 lg:flex">
-                        {links.map((link) => (
-                            <Link key={link.to} to={link.to} className={`focus-ring rounded-full px-4 py-1.5 text-[13px] uppercase tracking-wide ${activeClass(link.to)}`}>
-                                {link.label}
-                            </Link>
-                        ))}
-                    </div>
-
-                    <div className="hidden items-center gap-4 lg:flex pl-4 border-l border-[var(--color-border)]">
-                        <div className="text-right flex flex-col justify-center">
-                            <p className="text-[13px] font-extrabold tracking-wide text-[var(--color-text)] leading-none">{user?.name}</p>
-                            {user?.organizationName && (
-                                <p className="text-[11px] font-medium text-[var(--color-text-soft)] mt-1">{user.organizationName}</p>
-                            )}
-                        </div>
-                        <Badge
-                            label={user?.role}
-                            tone={user?.role === "ADMIN" ? "primary" : user?.role === "AGENT" ? "info" : "neutral"}
-                            size="sm"
-                        />
-                        <Button variant="ghost" size="sm" onClick={handleLogout} className="px-3" aria-label="Logout">
-                            <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-                        </Button>
-                    </div>
-
-                    <button
-                        onClick={() => setDrawerOpen((prev) => !prev)}
-                        className="focus-ring inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] text-[var(--color-text)] lg:hidden transition-colors hover:bg-[var(--color-border)]"
-                        aria-label="Toggle navigation menu"
-                    >
-                        <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" d={drawerOpen ? "M6 18L18 6M6 6l12 12" : "M4 6h16M4 12h16M4 18h16"} />
-                        </svg>
-                    </button>
-                </div>
-            </nav>
-
-            {drawerOpen && (
-                <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
-                    <button className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm animate-in fade-in" onClick={() => setDrawerOpen(false)} aria-label="Close menu overlay" />
-                    <div className="absolute right-0 top-0 h-full w-[280px] border-l border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl animate-in slide-in-from-right">
-                        <div className="mb-6 flex items-center justify-between border-b border-[var(--color-border)] pb-4">
-                            <img src={logo} alt="DevDesk" className="h-8 w-auto object-contain" />
-                            <button onClick={() => setDrawerOpen(false)} className="rounded p-2 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-text)]">
-                                <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        <div className="space-y-2">
-                            {links.map((link) => (
+                    <nav aria-label="Primary navigation" className="space-y-1">
+                        {links.map((link) => {
+                            const Icon = link.icon;
+                            return (
                                 <Link
                                     key={link.to}
                                     to={link.to}
-                                    onClick={() => setDrawerOpen(false)}
-                                    className={`focus-ring block rounded-[var(--radius-md)] px-4 py-3 text-[14px] uppercase tracking-wide ${activeClass(link.to)}`}
+                                    className={`focus-ring flex min-h-10 items-center gap-2.5 rounded-sm px-3 py-2 text-[13.5px] transition-[background-color,color] duration-140 ease-[cubic-bezier(0.23,1,0.32,1)] ${linkClass(link.to)}`}
                                 >
-                                    {link.label}
+                                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{link.label}</span>
                                 </Link>
-                            ))}
+                            );
+                        })}
+                    </nav>
+                </div>
+
+                {sidebarFooter}
+            </aside>
+
+            {/* Mobile Top Bar */}
+            <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-(--color-border) bg-(--color-surface)/95 px-4 backdrop-blur-md lg:hidden">
+                <Link to={homeRoute} className="focus-ring inline-flex items-center gap-2 rounded-sm px-1 py-1">
+                    <BrandMark className="h-7 w-7 shrink-0" />
+                    <span className="text-[15px] font-bold tracking-tight text-(--color-text)">DevDesk</span>
+                </Link>
+                <button
+                    type="button"
+                    onClick={() => setDrawerOpen((prev) => !prev)}
+                    className="focus-ring inline-flex h-10 w-10 items-center justify-center rounded-sm border border-(--color-border) bg-(--color-surface-muted) text-(--color-text) transition-colors hover:bg-(--color-bg-soft)"
+                    aria-label="Toggle navigation menu"
+                >
+                    {drawerOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+                </button>
+            </header>
+
+            {/* Mobile Slide-Over Drawer */}
+            {drawerOpen && (
+                <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+                    <button
+                        type="button"
+                        className="absolute inset-0 bg-slate-950/40 backdrop-blur-xs"
+                        onClick={() => setDrawerOpen(false)}
+                        aria-label="Close menu overlay"
+                    />
+                    <div className="absolute right-0 top-0 flex h-full w-70 flex-col justify-between border-l border-(--color-border) bg-(--color-surface) p-5 shadow-(--shadow-md)">
+                        <div>
+                            <div className="mb-5 flex items-center justify-between border-b border-(--color-border) pb-3.5">
+                                <div className="flex items-center gap-2">
+                                    <BrandMark className="h-7 w-7 shrink-0" />
+                                    <span className="text-[15px] font-bold text-(--color-text)">DevDesk</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setDrawerOpen(false)}
+                                    aria-label="Close navigation menu"
+                                    className="focus-ring rounded-sm p-1.5 text-(--color-text-soft) hover:bg-(--color-bg-soft) hover:text-(--color-text)"
+                                >
+                                    <X className="h-5 w-5" aria-hidden="true" />
+                                </button>
+                            </div>
+
+                            <nav className="space-y-1">
+                                {links.map((link) => {
+                                    const Icon = link.icon;
+                                    return (
+                                        <Link
+                                            key={link.to}
+                                            to={link.to}
+                                            onClick={() => setDrawerOpen(false)}
+                                            className={`focus-ring flex min-h-11 items-center gap-2.5 rounded-sm px-3 py-2.5 text-sm ${linkClass(link.to)}`}
+                                        >
+                                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                            <span>{link.label}</span>
+                                        </Link>
+                                    );
+                                })}
+                            </nav>
                         </div>
 
-                        <div className="mt-8 rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-5 text-center">
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--color-primary-50)] text-lg font-bold text-[var(--color-primary-600)] mb-3 shadow-sm border border-[var(--color-primary-100)]">
-                                {user?.name?.charAt(0).toUpperCase() || "U"}
-                            </div>
-                            <p className="text-[14px] font-bold text-[var(--color-text)]">{user?.name}</p>
-                            {user?.organizationName && (
-                                <p className="text-xs font-semibold text-[var(--color-text-soft)] mt-1">{user.organizationName}</p>
-                            )}
-                            <div className="mt-3">
-                                <Badge label={user?.role} size="sm" />
-                            </div>
-                            <Button className="mt-5 w-full" variant="ghost" onClick={handleLogout}>Logout</Button>
-                        </div>
+                        {sidebarFooter}
                     </div>
                 </div>
             )}

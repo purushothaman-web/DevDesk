@@ -3,16 +3,15 @@ const Card = ({ children, className = "", elevated = false, interactive = false,
         className={[
             minimal
                 ? "bg-transparent p-4"
-                : "bg-[var(--color-surface)] rounded-[var(--radius-xl)] p-6 transition-all duration-[var(--duration-base)]",
+                : "bg-(--color-surface) rounded-lg p-6 transition-[border-color,box-shadow] duration-140 ease-[cubic-bezier(0.23,1,0.32,1)]",
             minimal
                 ? ""
                 : elevated
-                ? "shadow-[var(--shadow-md)] shadow-[var(--shadow-sm)] border border-[var(--color-border)]"
-                : "border shadow-sm border-[var(--color-border)]",
-            interactive ? "hover:-translate-y-1 hover:shadow-[var(--shadow-md)] hover:border-[var(--color-border-strong)] cursor-pointer" : "",
+                ? "shadow-(--shadow-md) border border-(--color-border)"
+                : "border border-(--color-border) shadow-xs",
+            interactive ? "hover:shadow-(--shadow-sm) hover:border-(--color-border-strong) cursor-pointer" : "",
             className,
         ].join(" ")}
-        style={{ borderRadius: "min(var(--radius-lg), 24px)" }} // Very rounded cards feel fresh
     >
         {children}
     </section>
