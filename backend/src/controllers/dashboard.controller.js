@@ -83,6 +83,65 @@ export const getDashboardStatsController = async(req, res, next) => {
                 slaDueAt: { gte: now, lte: atRiskWindowEnd },
             }
         });
+        const unassigned = await prisma.ticket.count({
+            where: {
+                ...openWhere,
+                assignedToId: null,
+            }
+        });
+
+        const sevenDaysStart = new Date(now);
+        sevenDaysStart.setHours(0, 0, 0, 0);
+        sevenDaysStart.setDate(sevenDaysStart.getDate() - 6);
+
+        const [recentTickets, allForBreakdown] = await Promise.all([
+            prisma.ticket.findMany({
+                where: { ...baseWhere, createdAt: { gte: sevenDaysStart } },
+                select: { createdAt: true, status: true },
+            }),
+            prisma.ticket.findMany({
+                where: baseWhere,
+                select: { category: true, status: true, slaDueAt: true },
+            }),
+        ]);
+
+        const dayBuckets = new Map();
+        for (let i = 0; i < 7; i += 1) {
+            const d = new Date(sevenDaysStart);
+            d.setDate(sevenDaysStart.getDate() + i);
+            const key = d.toISOString().slice(0, 10);
+            const day = d.toLocaleDateString("en-US", { weekday: "short" });
+            dayBuckets.set(key, { day, date: key, created: 0, resolved: 0 });
+        }
+        for (const t of recentTickets) {
+            const key = new Date(t.createdAt).toISOString().slice(0, 10);
+            const bucket = dayBuckets.get(key);
+            if (bucket) {
+                bucket.created += 1;
+                if (t.status === "RESOLVED" || t.status === "CLOSED") {
+                    bucket.resolved += 1;
+                }
+            }
+        }
+        const weeklyTrend = Array.from(dayBuckets.values());
+
+        const categoryMap = new Map();
+        for (const t of allForBreakdown) {
+            const cat = t.category?.trim() || "Uncategorized";
+            if (!categoryMap.has(cat)) {
+                categoryMap.set(cat, { category: cat, total: 0, open: 0, inProgress: 0, resolved: 0, breached: 0 });
+            }
+            const row = categoryMap.get(cat);
+            row.total += 1;
+            if (t.status === "OPEN") row.open += 1;
+            else if (t.status === "IN_PROGRESS") row.inProgress += 1;
+            else if (t.status === "RESOLVED" || t.status === "CLOSED") row.resolved += 1;
+
+            if (openTicketStatuses.includes(t.status) && t.slaDueAt && new Date(t.slaDueAt) < now) {
+                row.breached += 1;
+            }
+        }
+        const categoryBreakdown = Array.from(categoryMap.values()).sort((a, b) => b.total - a.total);
 
         let myWorkload = { open: 0, inProgress: 0, resolved: 0, total: 0 };
 
@@ -108,7 +167,11 @@ export const getDashboardStatsController = async(req, res, next) => {
             lowPriority,
             dueToday,
             breached,
+            slaBreached: breached,
             atRisk,
+            unassigned,
+            weeklyTrend,
+            categoryBreakdown,
             assignedToMe: myWorkload.total,
             myWorkload
         });

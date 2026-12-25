@@ -1,34 +1,88 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid } from "recharts";
+import { AlertTriangle, CheckCircle2, Inbox, Layers, RefreshCw, UserX } from "lucide-react";
 import PageShell from "../components/layout/PageShell";
 import Card from "../components/ui/Card";
-import { Alert, LoadingRows } from "../components/ui/Feedback";
+import Button from "../components/ui/Button";
+import { Alert, DashboardSkeleton, LoadingRows } from "../components/ui/Feedback";
 import Badge from "../components/ui/Badge";
+import { Table, TableElement, TableHead, TableRow, Th, Td } from "../components/ui/DataTable";
 import SlaCountdown from "../components/ui/SlaCountdown";
-import { getDashboardStats, getWorkload } from "../api/dashboard";
+import { getDashboardStats, getWorkload, getDeliveries, retryDelivery } from "../api/dashboard";
 import { getAllTickets } from "../api/tickets";
 import { useAuth } from "../context/AuthContext";
+import toast from "react-hot-toast";
 
-const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-        return (
-            <div className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-md">
-                <p className="text-sm font-semibold text-[var(--color-text)]">{label}</p>
-                <p className="text-sm text-[var(--color-primary-600)]">Tickets: <span className="font-bold">{payload[0].value}</span></p>
-            </div>
-        );
-    }
-    return null;
+const TrendTooltip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null;
+    return (
+        <div className="rounded-md border border-(--color-border) bg-(--color-surface) px-3 py-2 text-xs shadow-(--shadow-sm)">
+            <p className="mb-1 font-semibold text-(--color-text)">{label}</p>
+            {payload.map((entry) => (
+                <p key={entry.dataKey} className="flex items-center justify-between gap-4 text-(--color-text-soft)">
+                    <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
+                        {entry.name}
+                    </span>
+                    <span className="font-semibold tabular-nums text-(--color-text)">{entry.value}</span>
+                </p>
+            ))}
+        </div>
+    );
 };
 
 const toneForPriority = (priority) => (priority === "HIGH" ? "danger" : priority === "MEDIUM" ? "warning" : "info");
 const toneForStatus = (status) => (status === "OPEN" ? "info" : status === "IN_PROGRESS" ? "warning" : status === "RESOLVED" ? "success" : "neutral");
+const toneForDelivery = (status) => (status === "ACCEPTED" ? "success" : status === "FAILED" ? "danger" : status === "UNCERTAIN" ? "warning" : "info");
 
-/* ── Agent Dashboard ────────────────────────────────────────────────────── */
-const AgentDashboard = ({ stats, user }) => {
+const KpiCard = ({ title, value, hint, icon: Icon, tone = "neutral", to = null }) => {
+    const iconTone =
+        tone === "danger"
+            ? "bg-(--color-danger-bg) text-(--color-danger-text)"
+            : tone === "warning"
+              ? "bg-(--color-warning-bg) text-(--color-warning-text)"
+              : tone === "success"
+                ? "bg-(--color-success-bg) text-(--color-success-text)"
+                : "bg-(--color-primary-50) text-(--color-primary-700)";
+
+    const valueColor =
+        tone === "danger"
+            ? "text-(--color-danger-text)"
+            : tone === "warning"
+              ? "text-(--color-warning-text)"
+              : "text-(--color-text)";
+
+    const inner = (
+        <Card className={`h-full p-5 ${to ? "transition-[border-color,background-color] duration-140 hover:border-(--color-border-strong) hover:bg-(--color-surface-muted)" : ""}`}>
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-xs font-medium text-(--color-text-soft)">{title}</p>
+                    <p className={`mt-1.5 text-2xl font-bold tabular-nums tracking-tight ${valueColor}`}>{value}</p>
+                </div>
+                {Icon ? (
+                    <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${iconTone}`}>
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                ) : null}
+            </div>
+            {hint ? <p className="mt-2.5 truncate text-xs font-medium text-(--color-text-muted)">{hint}</p> : null}
+        </Card>
+    );
+
+    return to ? (
+        <Link to={to} className="focus-ring block rounded-lg">
+            {inner}
+        </Link>
+    ) : (
+        inner
+    );
+};
+
+const AgentDashboard = ({ user }) => {
     const [myTickets, setMyTickets] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [nowMs] = useState(() => Date.now());
 
     useEffect(() => {
         getAllTickets({ assignedToId: user?.id, limit: 10 })
@@ -40,263 +94,409 @@ const AgentDashboard = ({ stats, user }) => {
     const myOpen = myTickets.filter((t) => t.status === "OPEN" || t.status === "IN_PROGRESS").length;
     const myAtRisk = myTickets.filter((t) => {
         if (!t.slaDueAt || t.status === "RESOLVED" || t.status === "CLOSED") return false;
-        const msLeft = new Date(t.slaDueAt) - Date.now();
+        const msLeft = new Date(t.slaDueAt) - nowMs;
         return msLeft > 0 && msLeft < 2 * 60 * 60 * 1000;
     }).length;
     const myBreached = myTickets.filter((t) => {
         if (!t.slaDueAt || t.status === "RESOLVED" || t.status === "CLOSED") return false;
-        return new Date(t.slaDueAt) < Date.now();
+        return new Date(t.slaDueAt) < nowMs;
     }).length;
 
     return (
-        <div className="space-y-8">
-            {/* My Queue Stats */}
+        <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <Card className="p-5 flex flex-col justify-center">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--color-text-soft)] mb-1">My Open</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-text)]">{loading ? "–" : myOpen}</p>
-                </Card>
-                <Card className="p-5 flex flex-col justify-center">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--color-text-soft)] mb-1">Total Assigned</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-text)]">{loading ? "–" : myTickets.length}</p>
-                </Card>
-                <Card className="p-5 flex flex-col justify-center border-l-4 border-l-[var(--color-warning-border)] bg-[var(--color-warning-bg)]">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--color-warning-text)] mb-1 opacity-80">SLA At Risk</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-warning-text)]">{loading ? "–" : myAtRisk}</p>
-                </Card>
-                <Card className="p-5 flex flex-col justify-center border-l-4 border-l-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--color-danger-text)] mb-1 opacity-80">SLA Breached</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-danger-text)]">{loading ? "–" : myBreached}</p>
-                </Card>
+                <KpiCard title="SLA Breached" value={loading ? "–" : myBreached} hint="Requires immediate action" icon={AlertTriangle} tone="danger" to="/tickets/all?view=at-risk" />
+                <KpiCard title="SLA At Risk" value={loading ? "–" : myAtRisk} hint="Due within 2 hours" icon={Inbox} tone="warning" to="/tickets/all?view=at-risk" />
+                <KpiCard title="My Open" value={loading ? "–" : myOpen} hint="Open or in progress" icon={Layers} />
+                <KpiCard title="Total Assigned" value={loading ? "–" : myTickets.length} hint="All assigned tickets" icon={CheckCircle2} tone="success" />
             </div>
 
-            {/* My Queue List */}
             <Card className="overflow-hidden">
-                <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-muted)] px-6 py-4">
-                    <h2 className="text-[12px] font-extrabold uppercase tracking-widest text-[var(--color-text-soft)]">My Assigned Queue</h2>
+                <div className="flex items-center justify-between border-b border-(--color-border) bg-(--color-surface-muted) px-5 py-3.5">
+                    <h2 className="text-sm font-semibold text-(--color-text)">My Assigned Queue</h2>
+                    <Link to="/tickets/all" className="text-xs font-semibold text-(--color-primary-700) hover:underline">
+                        Open Dispatch Workbench →
+                    </Link>
                 </div>
                 {loading ? (
-                    <div className="p-6"><LoadingRows rows={4} /></div>
+                    <div className="p-5"><LoadingRows rows={4} /></div>
                 ) : myTickets.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-center px-6">
-                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-primary-50)] text-[var(--color-primary-400)] mb-4">
-                            <svg className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
-                        </div>
-                        <p className="text-[15px] font-bold text-[var(--color-text)]">Queue is clear!</p>
-                        <p className="mt-1 text-[13px] text-soft">No tickets assigned to you yet.</p>
+                    <div className="px-6 py-12 text-center">
+                        <p className="text-sm font-semibold text-(--color-text)">Queue is clear</p>
+                        <p className="mt-1 text-xs text-(--color-text-soft)">No tickets assigned to you yet.</p>
                     </div>
                 ) : (
-                    <ul className="divide-y divide-[var(--color-border)]">
+                    <ul className="divide-y divide-(--color-border)">
                         {myTickets.map((t) => (
                             <li key={t.id}>
-                                <Link to={`/tickets/${t.id}`} className="flex items-center gap-4 px-6 py-4 hover:bg-[var(--color-bg-soft)] transition-colors group">
-                                    <div className="flex-1 min-w-0">
-                                        <p className="truncate text-[14px] font-bold text-[var(--color-text)] group-hover:text-[var(--color-primary-700)] transition-colors">{t.title}</p>
-                                        <div className="mt-1 flex items-center gap-2">
-                                            <Badge label={t.priority} tone={toneForPriority(t.priority)} />
-                                            <Badge label={t.status.replace("_", " ")} tone={toneForStatus(t.status)} />
-                                            {t.category && <span className="text-[11px] font-semibold text-soft">#{t.category}</span>}
+                                <Link to={`/tickets/${t.id}`} className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-(--color-bg-soft)">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-sm font-semibold text-(--color-text)">{t.title}</p>
+                                        <div className="mt-1.5 flex items-center gap-2">
+                                            <Badge label={t.priority} tone={toneForPriority(t.priority)} size="sm" />
+                                            <Badge label={t.status.replace("_", " ")} tone={toneForStatus(t.status)} size="sm" />
                                         </div>
                                     </div>
-                                    <div className="shrink-0 text-right">
-                                        {t.slaDueAt && (t.status !== "RESOLVED" && t.status !== "CLOSED") ? (
+                                    <div className="shrink-0 text-right tabular-nums">
+                                        {t.slaDueAt && t.status !== "RESOLVED" && t.status !== "CLOSED" ? (
                                             <SlaCountdown slaDueAt={t.slaDueAt} compact />
                                         ) : (
-                                            <span className="text-[11px] font-bold uppercase tracking-widest text-soft">{t.status === "RESOLVED" ? "Resolved" : "Closed"}</span>
+                                            <span className="text-xs font-medium text-(--color-text-soft)">{t.status}</span>
                                         )}
-                                        <p className="text-[11px] text-soft mt-1">{new Date(t.createdAt).toLocaleDateString()}</p>
                                     </div>
                                 </Link>
                             </li>
                         ))}
                     </ul>
                 )}
-                {myTickets.length > 0 && (
-                    <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-muted)] px-6 py-3">
-                        <p className="text-[11px] font-extrabold uppercase tracking-widest text-soft">{myTickets.length} ticket{myTickets.length !== 1 ? "s" : ""} assigned</p>
-                    </div>
-                )}
             </Card>
         </div>
     );
 };
 
-/* ── Admin / Super Admin Dashboard ─────────────────────────────────────── */
-const AdminDashboard = ({ stats, workload, trendData, priorityData, user }) => (
-    <div className="flex flex-col gap-8 mb-10">
-        {/* Top Row: Hero Metric & Priority Donut */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card className="flex flex-col p-6 lg:col-span-2 shadow-sm border-[var(--color-border-strong)] overflow-hidden">
-                <div className="mb-6 flex items-start justify-between relative z-10">
+const AdminDashboard = ({ stats, workload, deliveries, retryingId, onRetryDelivery, trendData, priorityData }) => {
+    const activeCount = (stats.open ?? 0) + (stats.inProgress ?? 0);
+    const resolvedCount = (stats.resolved ?? 0) + (stats.closed ?? 0);
+    const resolutionRate = stats.total > 0 ? Math.round((resolvedCount / stats.total) * 100) : 0;
+    const categoryRows = stats.categoryBreakdown || [];
+    const maxAgentLoad = Math.max(1, ...workload.map((a) => a.total || 0));
+
+    return (
+        <div className="space-y-6">
+            {/* Real-Data KPI Row */}
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <KpiCard
+                    title="SLA Breached"
+                    value={stats.breached ?? 0}
+                    hint={`${stats.atRisk ?? 0} at risk · ${stats.dueToday ?? 0} due today`}
+                    icon={AlertTriangle}
+                    tone="danger"
+                    to="/tickets/all?view=at-risk"
+                />
+                <KpiCard
+                    title="Unassigned Queue"
+                    value={stats.unassigned ?? 0}
+                    hint="Needs agent triage"
+                    icon={UserX}
+                    tone="warning"
+                    to="/tickets/all?view=unassigned"
+                />
+                <KpiCard
+                    title="Active Tickets"
+                    value={activeCount}
+                    hint={`${stats.open ?? 0} open · ${stats.inProgress ?? 0} in progress`}
+                    icon={Inbox}
+                />
+                <KpiCard
+                    title="Resolved & Closed"
+                    value={resolvedCount}
+                    hint={`${resolutionRate}% resolution rate (${stats.total ?? 0} total)`}
+                    icon={CheckCircle2}
+                    tone="success"
+                />
+            </div>
+
+            {/* Real 7-Day Activity & Priority Split */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card className="flex flex-col p-5 lg:col-span-2">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-semibold text-(--color-text)">7-Day Ticket Activity</h2>
+                            <p className="text-xs text-(--color-text-muted)">Actual tickets created vs. resolved over the last 7 days</p>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs font-medium text-(--color-text-soft)">
+                            <span className="flex items-center gap-1.5">
+                                <span className="h-2 w-2 rounded-full bg-[#4f46e5]" />
+                                Created
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                                <span className="h-2 w-2 rounded-full bg-[#10b981]" />
+                                Resolved
+                            </span>
+                        </div>
+                    </div>
+                    <div className="h-55 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={trendData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
+                                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-text-muted)" }} />
+                                <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-text-muted)" }} />
+                                <Tooltip content={<TrendTooltip />} />
+                                <Area type="monotone" name="Created" dataKey="created" stroke="#4f46e5" strokeWidth={2} fill="#4f46e5" fillOpacity={0.12} />
+                                <Area type="monotone" name="Resolved" dataKey="resolved" stroke="#10b981" strokeWidth={2} fill="#10b981" fillOpacity={0.1} />
+                            </AreaChart>
+                        </ResponsiveContainer>
+                    </div>
+                </Card>
+
+                <Card className="flex flex-col justify-between p-5">
                     <div>
-                        <h2 className="text-sm uppercase tracking-wider text-[var(--color-text-soft)] font-semibold">Active Volume</h2>
-                        <div className="mt-2 flex items-baseline gap-3">
-                            <span className="text-5xl font-extrabold text-[var(--color-text)] tracking-tight">{stats.open}</span>
-                            <span className="text-sm font-medium text-[var(--color-primary-600)] bg-[var(--color-primary-50)] px-2 py-0.5 rounded-full">Open Tickets</span>
-                        </div>
+                        <h2 className="text-sm font-semibold text-(--color-text)">Priority Split</h2>
+                        <p className="text-xs text-(--color-text-muted)">Distribution across {stats.total ?? 0} tickets</p>
                     </div>
-                    <div className="text-right">
-                        <p className="text-2xl font-bold text-[var(--color-text-muted)]">{stats.total}</p>
-                        <p className="text-xs text-[var(--color-text-soft)]">Total Historical</p>
-                    </div>
-                </div>
-                <div className="h-[220px] w-full -ml-4 -mb-4 mt-auto">
-                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                        <AreaChart data={trendData} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
-                            <defs>
-                                <linearGradient id="colorTickets" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="var(--color-primary-400)" stopOpacity={0.3} />
-                                    <stop offset="95%" stopColor="var(--color-primary-400)" stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
-                            <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-text-muted)" }} dy={10} />
-                            <Tooltip content={<CustomTooltip />} />
-                            <Area type="monotone" dataKey="tickets" stroke="var(--color-primary-500)" strokeWidth={3} fillOpacity={1} fill="url(#colorTickets)" animationDuration={1200} />
-                        </AreaChart>
-                    </ResponsiveContainer>
-                </div>
-            </Card>
-
-            <Card className="flex flex-col p-6 shadow-sm">
-                <h2 className="text-sm uppercase tracking-wider text-[var(--color-text-soft)] font-semibold mb-2">Priority Split</h2>
-                {priorityData.length > 0 ? (
-                    <div className="flex-1 flex flex-col justify-center items-center relative">
-                        <div className="h-[200px] w-full mt-2">
-                            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                                <PieChart>
-                                    <Pie data={priorityData} innerRadius={65} outerRadius={85} paddingAngle={5} dataKey="value" stroke="none" animationDuration={1000}>
-                                        {priorityData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
-                                    </Pie>
-                                    <Tooltip contentStyle={{ borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", boxShadow: "var(--shadow-sm)" }} itemStyle={{ color: "var(--color-text)", fontWeight: 600 }} />
-                                </PieChart>
-                            </ResponsiveContainer>
+                    {priorityData.length === 0 ? (
+                        <div className="flex h-52 items-center justify-center text-sm text-(--color-text-soft)">
+                            No priority data yet.
                         </div>
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none pb-5">
-                            <span className="text-3xl font-bold text-[var(--color-text)]">{stats.open}</span>
-                        </div>
-                        <div className="w-full mt-4 flex justify-center gap-4 text-xs font-medium text-[var(--color-text-soft)]">
-                            {priorityData.map((d) => (
-                                <div key={d.name} className="flex items-center gap-1.5">
-                                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: d.color }}></div>
-                                    {d.name}
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                ) : (
-                    <div className="flex-1 flex items-center justify-center text-[var(--color-text-muted)] text-sm">No open tickets to categorize.</div>
-                )}
-            </Card>
-        </div>
-
-        {/* Bottom Row: SLAs and Workload */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 grid grid-cols-2 gap-4">
-                <Card className="p-6 flex flex-col justify-center transition-all hover:border-[var(--color-primary-300)] hover:shadow-md cursor-pointer group">
-                    <p className="text-sm tracking-wide text-[var(--color-text-soft)] font-medium mb-1">In Progress</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-primary-600)] transition-colors">{stats.inProgress}</p>
-                </Card>
-                <Card className="p-6 flex flex-col justify-center transition-all hover:border-[var(--color-success-border)] hover:shadow-md cursor-pointer group">
-                    <p className="text-sm tracking-wide text-[var(--color-text-soft)] font-medium mb-1">Resolved (Total)</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-success-text)] transition-colors">{stats.resolved}</p>
-                </Card>
-                <Card className="p-6 flex flex-col justify-center border-l-4 border-l-[var(--color-warning-border)] bg-[var(--color-warning-bg)]">
-                    <p className="text-sm tracking-wide text-[var(--color-warning-text)] opacity-80 mb-1 font-semibold">SLA At Risk</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-warning-text)]">{stats.atRisk}</p>
-                </Card>
-                <Card className="p-6 flex flex-col justify-center border-l-4 border-l-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
-                    <p className="text-sm tracking-wide text-[var(--color-danger-text)] opacity-80 mb-1 font-semibold">SLA Breached</p>
-                    <p className="text-4xl font-extrabold text-[var(--color-danger-text)]">{stats.breached}</p>
+                    ) : (
+                        <>
+                            <div className="h-44 w-full">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie data={priorityData} cx="50%" cy="50%" innerRadius={44} outerRadius={68} paddingAngle={4} dataKey="value">
+                                            {priorityData.map((entry, idx) => (
+                                                <Cell key={`cell-${idx}`} fill={entry.color} stroke="none" />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center justify-center gap-4 border-t border-(--color-border) pt-3">
+                                {priorityData.map((item) => (
+                                    <div key={item.name} className="flex items-center gap-1.5 text-xs font-medium text-(--color-text-soft)">
+                                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                                        <span>{item.name}</span>
+                                        <span className="font-semibold tabular-nums text-(--color-text)">{item.value}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
                 </Card>
             </div>
 
-            <Card className="p-0 overflow-hidden flex flex-col shadow-sm">
-                <div className="p-5 border-b border-[var(--color-border)] bg-[var(--color-surface-muted)]">
-                    <h2 className="text-sm uppercase tracking-wider text-[var(--color-text-soft)] font-semibold">Team Workload</h2>
-                </div>
-                <div className="flex-1 overflow-y-auto p-2" style={{ maxHeight: "280px" }}>
-                    <div className="space-y-1 p-2">
-                        {workload.length === 0 ? (
-                            <p className="text-sm text-[var(--color-text-soft)] text-center py-4">No active agents.</p>
-                        ) : (
-                            workload.map((agent) => (
-                                <div key={agent.id} className="group flex items-center justify-between p-3 rounded-[var(--radius-sm)] hover:bg-[var(--color-bg-soft)] transition-colors">
-                                    <div>
-                                        <p className="text-sm font-semibold text-[var(--color-text)]">{agent.name}</p>
-                                        <p className="text-xs text-[var(--color-text-soft)]">{agent.email}</p>
-                                    </div>
-                                    <div className="text-right flex items-center gap-3">
-                                        <div className="text-center">
-                                            <p className="text-sm font-bold text-[var(--color-text)]">{agent.open}</p>
-                                            <p className="text-[10px] text-[var(--color-text-muted)] tracking-wider font-semibold uppercase">Open</p>
-                                        </div>
-                                        <div className="w-px h-6 bg-[var(--color-border)] opacity-60"></div>
-                                        <div className="text-center mr-1">
-                                            <p className="text-sm font-bold text-[var(--color-text)]">{agent.total}</p>
-                                            <p className="text-[10px] text-[var(--color-text-muted)] tracking-wider font-semibold uppercase">Total</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))
-                        )}
+            {/* Real Analytics Table: Category & Queue Health */}
+            <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                    <div>
+                        <h2 className="text-sm font-semibold text-(--color-text)">Queue Analytics by Category</h2>
+                        <p className="text-xs text-(--color-text-muted)">Live breakdown of volume, SLA breaches, and resolution rate</p>
                     </div>
+                    <Link to="/tickets/all" className="text-xs font-semibold text-(--color-primary-700) hover:underline">
+                        View All Tickets →
+                    </Link>
                 </div>
-            </Card>
-        </div>
-    </div>
-);
+                <Table>
+                    <TableElement>
+                        <TableHead>
+                            <tr>
+                                <Th>Category</Th>
+                                <Th className="text-right">Total</Th>
+                                <Th className="text-right">Open</Th>
+                                <Th className="hidden sm:table-cell text-right">In Progress</Th>
+                                <Th className="hidden sm:table-cell text-right">Resolved</Th>
+                                <Th className="text-right">Breached</Th>
+                                <Th className="hidden md:table-cell text-right">Resolution Rate</Th>
+                            </tr>
+                        </TableHead>
+                        <tbody>
+                            {categoryRows.length === 0 ? (
+                                <TableRow>
+                                    <Td colSpan={7} className="py-8 text-center text-sm text-(--color-text-soft)">
+                                        No tickets recorded yet.
+                                    </Td>
+                                </TableRow>
+                            ) : (
+                                categoryRows.map((row) => {
+                                    const rate = row.total > 0 ? Math.round((row.resolved / row.total) * 100) : 0;
+                                    return (
+                                        <TableRow key={row.category}>
+                                            <Td className="font-semibold text-(--color-text)">{row.category}</Td>
+                                            <Td className="text-right tabular-nums font-semibold">{row.total}</Td>
+                                            <Td className="text-right tabular-nums text-(--color-info-text)">{row.open}</Td>
+                                            <Td className="hidden sm:table-cell text-right tabular-nums text-(--color-warning-text)">{row.inProgress}</Td>
+                                            <Td className="hidden sm:table-cell text-right tabular-nums text-(--color-success-text)">{row.resolved}</Td>
+                                            <Td className="text-right tabular-nums">
+                                                {row.breached > 0 ? (
+                                                    <Badge label={row.breached} tone="danger" size="sm" />
+                                                ) : (
+                                                    <span className="text-xs text-(--color-text-muted)">0</span>
+                                                )}
+                                            </Td>
+                                            <Td className="hidden md:table-cell">
+                                                <div className="flex items-center justify-end gap-2.5">
+                                                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-(--color-bg-soft)">
+                                                        <div
+                                                            className="h-full rounded-full bg-(--color-primary-500)"
+                                                            style={{ width: `${rate}%` }}
+                                                        />
+                                                    </div>
+                                                    <span className="w-9 text-right text-xs font-semibold tabular-nums text-(--color-text-soft)">{rate}%</span>
+                                                </div>
+                                            </Td>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </TableElement>
+                </Table>
+            </div>
 
-/* ── Main Dashboard wrapper ─────────────────────────────────────────────── */
+            {/* Agent Workload & Escalation Deliveries */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <Card className="flex flex-col overflow-hidden">
+                    <div className="flex items-center justify-between border-b border-(--color-border) bg-(--color-surface-muted) px-5 py-3.5">
+                        <h2 className="text-sm font-semibold text-(--color-text)">Agent Workload</h2>
+                        <span className="text-xs font-medium tabular-nums text-(--color-text-muted)">{workload.length} agents</span>
+                    </div>
+                    {workload.length === 0 ? (
+                        <p className="p-5 text-sm text-(--color-text-soft)">No agents configured in this organization yet.</p>
+                    ) : (
+                        <div className="max-h-72 overflow-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="sticky top-0 z-10 border-b border-(--color-border) bg-(--color-surface) text-xs font-semibold text-(--color-text-soft)">
+                                    <tr>
+                                        <th className="px-4 py-2.5">Agent</th>
+                                        <th className="px-4 py-2.5 text-right">Open</th>
+                                        <th className="px-4 py-2.5 text-right">In Prog</th>
+                                        <th className="px-4 py-2.5 text-right">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-(--color-border)">
+                                    {workload.map((agent) => {
+                                        const pct = Math.round(((agent.total || 0) / maxAgentLoad) * 100);
+                                        return (
+                                            <tr key={agent.id} className="hover:bg-(--color-bg-soft)">
+                                                <td className="px-4 py-2.5">
+                                                    <p className="max-w-44 truncate font-semibold text-(--color-text)">{agent.name}</p>
+                                                    <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-(--color-bg-soft)">
+                                                        <div className="h-full rounded-full bg-(--color-primary-400)" style={{ width: `${pct}%` }} />
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-2.5 text-right tabular-nums text-(--color-text-soft)">{agent.open}</td>
+                                                <td className="px-4 py-2.5 text-right tabular-nums text-(--color-text-soft)">{agent.inProgress}</td>
+                                                <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-(--color-text)">{agent.total}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </Card>
+
+                <Card className="flex flex-col overflow-hidden">
+                    <div className="flex items-center justify-between border-b border-(--color-border) bg-(--color-surface-muted) px-5 py-3.5">
+                        <h2 className="text-sm font-semibold text-(--color-text)">Escalation Deliveries (F5)</h2>
+                        <span className="text-xs font-medium tabular-nums text-(--color-text-muted)">{deliveries.length} records</span>
+                    </div>
+                    {deliveries.length === 0 ? (
+                        <p className="p-5 text-sm text-(--color-text-soft)">No SLA escalation deliveries recorded.</p>
+                    ) : (
+                        <div className="max-h-72 overflow-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="sticky top-0 z-10 border-b border-(--color-border) bg-(--color-surface) text-xs font-semibold text-(--color-text-soft)">
+                                    <tr>
+                                        <th className="px-4 py-2.5">Ticket</th>
+                                        <th className="px-4 py-2.5">Status</th>
+                                        <th className="px-4 py-2.5">Reason / Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-(--color-border)">
+                                    {deliveries.map((d) => (
+                                        <tr key={d.id} className="hover:bg-(--color-bg-soft)">
+                                            <td className="px-4 py-2.5">
+                                                <Link to={`/tickets/${d.ticketId}`} className="font-semibold text-(--color-primary-700) hover:underline">
+                                                    TKT-{d.ticketId}
+                                                </Link>
+                                                <p className="max-w-44 truncate text-xs text-(--color-text-soft)">{d.ticket?.title || ""}</p>
+                                            </td>
+                                            <td className="px-4 py-2.5">
+                                                <Badge label={d.status} tone={toneForDelivery(d.status)} size="sm" />
+                                                <p className="mt-1 text-xs tabular-nums text-(--color-text-muted)">
+                                                    Attempts: {d.attempts}
+                                                </p>
+                                            </td>
+                                            <td className="px-4 py-2.5">
+                                                {d.lastError && <p className="mb-1 max-w-44 truncate text-xs text-(--color-danger-text)" title={d.lastError}>{d.lastError}</p>}
+                                                {(d.status === "FAILED" || d.status === "UNCERTAIN") ? (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="secondary"
+                                                        loading={retryingId === d.id}
+                                                        onClick={() => onRetryDelivery(d)}
+                                                    >
+                                                        Retry Delivery
+                                                    </Button>
+                                                ) : (
+                                                    <span className="text-xs text-(--color-text-muted)">Delivered</span>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </Card>
+            </div>
+        </div>
+    );
+};
+
 const Dashboard = () => {
     const { user } = useAuth();
     const [stats, setStats] = useState(null);
     const [workload, setWorkload] = useState([]);
+    const [deliveries, setDeliveries] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState("");
+    const [retryingId, setRetryingId] = useState(null);
 
     const isAgent = user?.role === "AGENT";
-    const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+
+    const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+        if (!silent) setLoading(true);
+        else setRefreshing(true);
+        setError("");
+        try {
+            const res = await getDashboardStats();
+            setStats(res.data.data);
+            if (!isAgent) {
+                const [wRes, dRes] = await Promise.all([getWorkload(), getDeliveries()]);
+                setWorkload(wRes.data.data || []);
+                setDeliveries(dRes.data.data || []);
+            }
+        } catch {
+            setError("Failed to load dashboard statistics.");
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [isAgent]);
 
     useEffect(() => {
-        const fetchStats = async () => {
-            try {
-                const res = await getDashboardStats();
-                setStats(res.data.data);
-                if (isAdmin) {
-                    try {
-                        const wRes = await getWorkload();
-                        setWorkload(wRes.data.data);
-                    } catch { /* non-blocking */ }
-                }
-            } catch {
-                setError("Failed to load dashboard statistics.");
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchStats();
-    }, [isAdmin]);
+        loadDashboard();
+    }, [loadDashboard]);
 
-    const trendData = useMemo(() => {
-        if (!stats) return [];
-        const base = Math.max(0, stats.total - 30);
-        return [
-            { day: "Mon", tickets: base + 5 },
-            { day: "Tue", tickets: base + 12 },
-            { day: "Wed", tickets: base + 8 },
-            { day: "Thu", tickets: base + 18 },
-            { day: "Fri", tickets: base + 14 },
-            { day: "Sat", tickets: base + 4 },
-            { day: "Sun", tickets: stats.open || base + 10 },
-        ];
-    }, [stats]);
+    const handleRetryDelivery = async (d) => {
+        setRetryingId(d.id);
+        try {
+            await retryDelivery(d.id, {
+                expectedAttempts: d.attempts,
+                requestId: `retry-${d.id}-${Date.now()}`,
+            });
+            toast.success("Escalation delivery accepted.");
+            await loadDashboard({ silent: true });
+        } catch (err) {
+            toast.error(err?.response?.data?.message || "Retry failed.");
+            await loadDashboard({ silent: true });
+        } finally {
+            setRetryingId(null);
+        }
+    };
+
+    const trendData = useMemo(() => stats?.weeklyTrend || [], [stats]);
 
     const priorityData = useMemo(() => {
         if (!stats) return [];
         return [
-            { name: "High", value: stats.highPriority || 0, color: "var(--color-danger-text)" },
-            { name: "Medium", value: stats.mediumPriority || 0, color: "var(--color-warning-text)" },
-            { name: "Low", value: stats.lowPriority || 0, color: "var(--color-success-text)" },
+            { name: "High", value: stats.highPriority || 0, color: "#ef4444" },
+            { name: "Medium", value: stats.mediumPriority || 0, color: "#f59e0b" },
+            { name: "Low", value: stats.lowPriority || 0, color: "#10b981" },
         ].filter((d) => d.value > 0);
     }, [stats]);
 
@@ -310,18 +510,32 @@ const Dashboard = () => {
     return (
         <PageShell
             title={`${greeting}, ${user?.name || "there"}`}
-            subtitle={isAgent ? "Here is your personal queue and SLA status." : "Here is your support overview for today."}
-            className="max-w-[1400px]"
+            subtitle={isAgent ? "Your personal dispatch queue and SLA status." : "Live operations overview, queue analytics, and escalation recovery."}
+            className="max-w-350"
+            actions={
+                <Button variant="secondary" size="sm" onClick={() => loadDashboard({ silent: true })} loading={refreshing}>
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Refresh</span>
+                </Button>
+            }
         >
             {error && <Alert tone="danger">{error}</Alert>}
 
             {loading ? (
-                <LoadingRows rows={4} />
+                <DashboardSkeleton />
             ) : stats ? (
                 isAgent ? (
-                    <AgentDashboard stats={stats} user={user} />
+                    <AgentDashboard user={user} />
                 ) : (
-                    <AdminDashboard stats={stats} workload={workload} trendData={trendData} priorityData={priorityData} user={user} />
+                    <AdminDashboard
+                        stats={stats}
+                        workload={workload}
+                        deliveries={deliveries}
+                        retryingId={retryingId}
+                        onRetryDelivery={handleRetryDelivery}
+                        trendData={trendData}
+                        priorityData={priorityData}
+                    />
                 )
             ) : null}
         </PageShell>
