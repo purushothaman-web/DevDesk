@@ -109,16 +109,18 @@ jobs:
 
       - name: Start backend and frontend servers
         run: |
-          (cd backend && node server.js) &
-          (cd frontend && npm run preview -- --port 5173 --host 127.0.0.1) &
+          (cd backend && node server.js > /tmp/backend.log 2>&1) &
+          (cd frontend && npm run preview -- --port 5173 --host 0.0.0.0 > /tmp/frontend.log 2>&1) &
           for i in $(seq 1 30); do
-            if curl -sf http://localhost:5000/help/articles >/dev/null && curl -sf http://localhost:5173 >/dev/null; then
+            if curl -s -o /dev/null http://127.0.0.1:5000/auth/me && curl -sf http://127.0.0.1:5173 >/dev/null; then
               echo "Servers ready"
               exit 0
             fi
             sleep 2
           done
           echo "Servers failed to start in time"
+          cat /tmp/backend.log || true
+          cat /tmp/frontend.log || true
           exit 1
 
       - name: Run Playwright E2E tests
