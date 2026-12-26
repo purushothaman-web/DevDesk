@@ -78,11 +78,16 @@ test.describe('Authentication & Session Flows', () => {
     await page.getByRole('button', { name: /sign in/i }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
 
+    const logoutBtn = page.getByRole('button', { name: /logout|sign out/i });
     const menuToggle = page.getByRole('button', { name: /toggle navigation menu/i });
     if (await menuToggle.isVisible()) {
       await menuToggle.click();
+    } else if (!(await logoutBtn.isVisible())) {
+      await menuToggle.waitFor({ state: 'visible' });
+      await menuToggle.click();
     }
-    await page.getByRole('button', { name: /logout|sign out/i }).click();
+    await expect(logoutBtn).toBeVisible();
+    await logoutBtn.click();
     await expect(page).toHaveURL(/\/login$/);
 
     const token = await page.evaluate(() => window.localStorage.getItem('token'));
