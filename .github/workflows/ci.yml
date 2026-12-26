@@ -95,9 +95,9 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Run Prisma migrations
+      - name: Sync Prisma schema to CI database
         working-directory: backend
-        run: npx prisma migrate deploy
+        run: npx prisma db push --accept-data-loss
 
       - name: Build frontend
         working-directory: frontend
@@ -126,6 +126,14 @@ jobs:
       - name: Run Playwright E2E tests
         working-directory: frontend
         run: npx playwright test --grep-invert "Visual Regression"
+
+      - name: Dump server logs on failure
+        if: failure()
+        run: |
+          echo "=== Backend Log ==="
+          cat /tmp/backend.log || true
+          echo "=== Frontend Log ==="
+          cat /tmp/frontend.log || true
 
       - name: Upload Playwright reports on failure
         if: failure()
