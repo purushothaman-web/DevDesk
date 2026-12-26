@@ -43,6 +43,8 @@ jobs:
 
       - name: Frontend build (no migrations or release secrets)
         working-directory: frontend
+        env:
+          VITE_SITE_URL: https://devdesk.example.com
         run: npm run build
 
       - name: Install Playwright Chromium
